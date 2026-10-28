@@ -302,13 +302,16 @@ class PipelineOrchestrator:
                 
                 self._emitir_linea(f"[PDF] Extracción completada ({len(texto_extraido):,} caracteres). Transcripción de audio omitida.\n")
                 self._emitir_progreso("transcripcion", 50, "Extracción de PDF completada con éxito.")
-            elif transcripcion_existe and not forzar_transcripcion and not modo_reanudacion and not cp.existe_sesion_previa():
+            elif transcripcion_existe and not forzar_transcripcion and (
+                (not modo_reanudacion and not cp.existe_sesion_previa())
+                or cp.fase_actual in (FASE_SINTETIZANDO, FASE_EXPORTANDO)
+            ):
                 self._emitir_progreso("transcripcion", 50, "Paso 1/2 omitido: Transcripción previa detectada.")
                 self._emitir_linea(f"[INFO] Se reutiliza 'transcripcion.txt' ({ruta_transcripcion.name})\n")
             else:
                 self._emitir_progreso("transcripcion", 15, "Paso 1/4: Extrayendo audio y transcribiendo con Whisper...")
                 cmd_trans = [
-                    sys.executable, "-u",
+                    obtener_python_venv(), "-u",
                     str(ROOT_DIR / "src" / "transcribir.py"),
                     vid_path_str,
                     str(ruta_transcripcion),
@@ -329,7 +332,7 @@ class PipelineOrchestrator:
             cp.avanzar_fase(FASE_SINTETIZANDO)
 
             cmd_apuntes = [
-                sys.executable, "-u",
+                obtener_python_venv(), "-u",
                 str(ROOT_DIR / "src" / "generar_apuntes.py"),
                 str(ruta_transcripcion),
                 str(ruta_apuntes),

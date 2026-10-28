@@ -142,6 +142,47 @@ code, pre, kbd, samp {
   margin-bottom: 1rem;
 }
 
+/* Tablas comparativas GFM (GitHub Flavored Markdown) */
+.markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.875rem;
+  text-align: left;
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.markdown-body thead {
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.12);
+}
+
+.markdown-body th {
+  padding: 0.65rem 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+
+.markdown-body td {
+  padding: 0.6rem 0.85rem;
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  line-height: 1.5;
+}
+
+.markdown-body tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.markdown-body tbody tr:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
 /* Scrollbars sobrias y refinadas */
 ::-webkit-scrollbar {
   width: 7px;

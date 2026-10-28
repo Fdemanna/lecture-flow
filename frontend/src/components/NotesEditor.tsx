@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import {
   BookOpen,
   Edit3,
@@ -600,7 +601,7 @@ export function NotesEditor({
           <article className="bg-[#0b0e14] border border-white/6 rounded-xl p-8 lg:p-12 text-[#e2e8f0] overflow-y-auto max-h-[75vh]">
             {content.trim() ? (
               <div className="reading-column markdown-body">
-                <ReactMarkdown>{content}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
               </div>
             ) : (
               <div className="text-center py-16 px-4 text-slate-400 max-w-md mx-auto">

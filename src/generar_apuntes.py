@@ -41,7 +41,7 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-MODEL = "qwen2.5:7b"
+MODEL = "qwen3:8b"
 MODELO_LLM = MODEL
 
 # ---------------------------------------------------------------------------
@@ -50,7 +50,7 @@ MODELO_LLM = MODEL
 CHARS_POR_TOKEN_APROX = 3.5  # Estimación conservadora para texto en español
 CTX_HEADROOM = 0.75          # Usar máximo el 75 % del contexto disponible
 
-OPTIONS_EXTRACCION = {"temperature": 0.1, "num_ctx": 16384, "num_predict": 3072}
+OPTIONS_EXTRACCION = {"temperature": 0.1, "num_ctx": 16384, "num_predict": 2048}
 OPTIONS_AUTOEVAL = {"temperature": 0.2, "num_ctx": 8192, "num_predict": 2048}
 OPTIONS_QUIZ = {"temperature": 0.3, "num_ctx": 12288, "num_predict": 2048}
 
@@ -1341,9 +1341,9 @@ def generar_material_estudio(
         print("Error: tras limpiar la fuente no queda contenido.")
         return
 
-    bloques = dividir_transcripcion(texto, max_chars=9000, marcador_seccion=MARCADOR_SECCION)
+    bloques = dividir_transcripcion(texto, max_chars=12000, marcador_seccion=MARCADOR_SECCION)
     total = len(bloques)
-    print(f"--- Fuente estructurada en {total} bloque(s) de ~9000 caracteres ---")
+    print(f"--- Fuente estructurada en {total} bloque(s) de ~12000 caracteres ---")
     limite_chars = int(OPTIONS_EXTRACCION["num_ctx"] * CTX_HEADROOM * CHARS_POR_TOKEN_APROX)
 
     completado = False

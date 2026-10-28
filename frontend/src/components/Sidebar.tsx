@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   Folder,
   FileText,
@@ -43,14 +43,18 @@ export function Sidebar({
   isOpenMobile = false,
   onCloseMobile,
 }: SidebarProps) {
-  // Estado para acordeones expandidos
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
-    const init: Record<string, boolean> = {}
-    classes.forEach((c) => {
-      init[c.materia] = true
-    })
-    return init
-  })
+  // Estado para acordeones expandidos (modo inteligente: solo la materia activa por defecto)
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+
+  // Al seleccionar una clase o cambiar de asignatura, expandir automáticamente la materia activa
+  useEffect(() => {
+    if (selectedSubject) {
+      setExpanded((prev) => ({
+        ...prev,
+        [selectedSubject]: true,
+      }))
+    }
+  }, [selectedSubject])
 
   // Modal de renombrar
   const [renamingSubject, setRenamingSubject] = useState<SubjectTree | null>(null)
@@ -64,10 +68,13 @@ export function Sidebar({
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   function toggleAccordion(materiaId: string) {
-    setExpanded((prev) => ({
-      ...prev,
-      [materiaId]: !prev[materiaId],
-    }))
+    setExpanded((prev) => {
+      const actualmenteExpandido = prev[materiaId] ?? (materiaId === selectedSubject)
+      return {
+        ...prev,
+        [materiaId]: !actualmenteExpandido,
+      }
+    })
   }
 
   function abrirRenombrar(e: React.MouseEvent, subject: SubjectTree) {
@@ -199,12 +206,17 @@ export function Sidebar({
           </div>
         ) : (
           classes.map((subject) => {
-            const isExpanded = expanded[subject.materia] ?? true
+            const isExpanded = expanded[subject.materia] ?? (subject.materia === selectedSubject)
+            const isCurrentSubject = subject.materia === selectedSubject
 
             return (
               <div
                 key={subject.materia}
-                className="bg-[#141824] rounded-lg border border-white/5 overflow-hidden transition-colors"
+                className={`rounded-lg border transition-colors overflow-hidden ${
+                  isCurrentSubject
+                    ? 'bg-[#141824] border-[#4f6bff]/30'
+                    : 'bg-[#141824] border-white/5'
+                }`}
               >
                 {/* Cabecera de materia (acordeón) */}
                 <div
@@ -230,6 +242,9 @@ export function Sidebar({
                       title={subject.materia_nombre}
                     >
                       {subject.materia_nombre}
+                    </span>
+                    <span className="text-[10px] font-mono tabular-nums text-slate-500 bg-white/5 px-1.5 py-0.5 rounded shrink-0">
+                      {subject.total_clases}
                     </span>
                   </button>
 

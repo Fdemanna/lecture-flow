@@ -535,13 +535,23 @@ def _leer_respuesta(respuesta: Any) -> Tuple[str, Optional[str]]:
     return contenido, done_reason
 
 
+def _chat(prompt_usuario: str, options: dict, keep_alive: Union[str, int], system: str,
+          schema: Optional[Dict[str, Any]] = None) -> Any:
+    """Única llamada a ollama.chat del módulo (seam LLM). Devuelve la respuesta cruda.
+    Los tests lo sustituyen para no depender de red ni GPU."""
+    kwargs: Dict[str, Any] = {
+        "model": MODEL, "options": options, "keep_alive": keep_alive,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt_usuario}],
+    }
+    if schema is not None:
+        kwargs["format"] = schema
+    return ollama.chat(**kwargs)
+
+
 def llamar_modelo_seguro(prompt_usuario: str, options: dict, keep_alive: Union[str, int] = "5m",
                          system: str = SYSTEM_PROMPT) -> str:
     print("  [Síntesis] Procesando con {} en local...".format(MODEL), end="", flush=True)
-    respuesta = ollama.chat(
-        model=MODEL, options=options, keep_alive=keep_alive,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt_usuario}],
-    )
+    respuesta = _chat(prompt_usuario, options, keep_alive, system)
     print(" completado.")
     contenido, done_reason = _leer_respuesta(respuesta)
     if done_reason == "length":
@@ -553,10 +563,7 @@ def llamar_modelo_json(prompt_usuario: str, schema: Dict[str, Any], options: dic
                        keep_alive: Union[str, int] = "5m", system: str = SYSTEM_PROMPT_EXTRACCION) -> Any:
     """Llamada con salida estructurada (JSON Schema en 'format'). Lanza ValueError si el JSON no es válido."""
     print("  [Extracción] Procesando con {} en local...".format(MODEL), end="", flush=True)
-    respuesta = ollama.chat(
-        model=MODEL, format=schema, options=options, keep_alive=keep_alive,
-        messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt_usuario}],
-    )
+    respuesta = _chat(prompt_usuario, options, keep_alive, system, schema=schema)
     print(" completado.")
     contenido, done_reason = _leer_respuesta(respuesta)
     if done_reason == "length":
@@ -1221,11 +1228,10 @@ def generar_preguntas_clase(texto_apuntes: str, materia: str, clase: str) -> lis
 
     for intento in (1, 2):
         try:
-            respuesta = ollama.chat(
-                model=MODELO_LLM, format=SCHEMA_PREGUNTAS, options=OPTIONS_QUIZ,
+            respuesta = _chat(
+                prompt_usuario, OPTIONS_QUIZ,
                 keep_alive=0,  # Descargar el modelo tras esta última llamada
-                messages=[{"role": "system", "content": prompt_sistema},
-                          {"role": "user", "content": prompt_usuario}],
+                system=prompt_sistema, schema=SCHEMA_PREGUNTAS,
             )
         except Exception as exc:
             print(f"  [QUIZ] fallo en llamada al modelo: {exc}")

@@ -79,12 +79,14 @@ def renderizar_sidebar(root_dir: Path, mapeo_asignaturas: Optional[Dict[str, str
                     col_info, col_del = st.columns([3, 1])
                     col_info.caption("Sin clases registradas.")
                     if col_del.button("🗑️", key=f"del_mat_{m}", help="Eliminar carpeta de asignatura"):
-                        if ruta_m.exists():
-                            shutil.rmtree(ruta_m)
+                        try:
+                            eliminar_materia(root_dir=root_dir, nombre_materia=m)
                             if st.session_state.get("materia_seleccionada") == m:
                                 st.session_state["materia_seleccionada"] = None
                                 st.session_state["clase_seleccionada"] = None
                             st.rerun()
+                        except Exception as err:
+                            st.error(f"Error al eliminar la materia: {err}")
     else:
         st.sidebar.caption("No hay asignaturas creadas.")
 

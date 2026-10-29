@@ -1130,6 +1130,36 @@ def cobertura_secciones(secciones: List[str], texto_hechos: str) -> List[str]:
     return list(dict.fromkeys(sin_cobertura))
 
 
+# ---------------------------------------------------------------------------
+# 9. Auditoría de coherencia y utilidades de persistencia atómica
+# ---------------------------------------------------------------------------
+def _escribir_texto_atomico(ruta_destino: Union[str, Path], contenido: str, encoding: str = "utf-8") -> None:
+    """Escribe un archivo de texto de forma atómica usando un archivo temporal y reemplazo."""
+    destino = Path(ruta_destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = destino.parent / f".{destino.name}.tmp-{os.getpid()}"
+    try:
+        tmp_path.write_text(contenido, encoding=encoding)
+        tmp_path.replace(destino)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def _escribir_json_atomico(ruta_destino: Union[str, Path], datos: Any, encoding: str = "utf-8", indent: int = 2) -> None:
+    """Escribe un archivo JSON de forma atómica usando un archivo temporal y reemplazo."""
+    destino = Path(ruta_destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = destino.parent / f".{destino.name}.tmp-{os.getpid()}"
+    try:
+        with open(tmp_path, "w", encoding=encoding) as f:
+            json.dump(datos, f, ensure_ascii=False, indent=indent)
+        tmp_path.replace(destino)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
 def auditar_apuntes(texto_transcripcion: str, apuntes_generados: str, ruta_auditoria: str = "auditoria.md",
                     info_fuente: Optional[Dict[str, Any]] = None):
     print("\n--- Ejecutando auditoría de los apuntes ---")
@@ -1170,8 +1200,7 @@ def auditar_apuntes(texto_transcripcion: str, apuntes_generados: str, ruta_audit
         else:
             informe += ["", "(Auditoría con LLM omitida: fuente demasiado larga para el contexto.)"]
 
-    with open(ruta_auditoria, "w", encoding="utf-8") as f:
-        f.write("\n".join(informe) + "\n")
+    _escribir_texto_atomico(ruta_auditoria, "\n".join(informe) + "\n")
     print(f"[{'AVISO' if problemas else 'OK'}] Informe de auditoría: {ruta_auditoria} ({len(problemas)} aviso(s))")
 
 
@@ -1289,7 +1318,7 @@ def generar_preguntas_clase(texto_apuntes: str, materia: str, clase: str) -> lis
 
 
 # ---------------------------------------------------------------------------
-# 11. Pipeline principal
+# 11. Pipeline principal y persistencia atómica en disco
 # ---------------------------------------------------------------------------
 def asegurar_meta(ruta_salida: Path, tipo_fuente: str, contenido: str = "") -> None:
     """meta.json por clase. Conserva las claves ajenas y el estado 'revisada' mientras el apunte no cambie.
@@ -1315,8 +1344,84 @@ def asegurar_meta(ruta_salida: Path, tipo_fuente: str, contenido: str = "") -> N
     datos = dict(existente)
     datos.update({"revisada": revisada, "fuente": tipo_fuente, "apuntes_sha1": sha,
                   "generado": datetime.now().isoformat(timespec="seconds")})
-    with open(ruta_meta, "w", encoding="utf-8") as f:
-        json.dump(datos, f, ensure_ascii=False, indent=2)
+    _escribir_json_atomico(ruta_meta, datos)
+
+
+def _extraer_hechos_bloques(
+    bloques: List[str],
+    tipo_fuente: str,
+    glosario: Dict[str, Dict[str, Any]],
+    limite_chars: int,
+) -> Tuple[Dict[str, list], List[str]]:
+    """Itera sobre los bloques de transcripción, consulta al LLM y valida los hechos extraídos."""
+    total = len(bloques)
+    hechos_por_bloque: List[Dict[str, list]] = []
+    fallidos: List[str] = []
+
+    for i, fragmento in enumerate(bloques, start=1):
+        print(f"\n[Bloque {i}/{total}]")
+        if len(fragmento) + 4000 > limite_chars:
+            print("[AVISO] El fragmento se acerca al límite de contexto: riesgo de truncado.")
+        presentes = terminos_presentes(fragmento, glosario)
+        prompt = construir_prompt_extraccion(fragmento, i, total, tipo_fuente, presentes)
+        base_extra = " ".join(presentes.values())
+        hechos = None
+        for intento in (1, 2):
+            try:
+                datos = llamar_modelo_json(prompt, SCHEMA_EXTRACCION, OPTIONS_EXTRACCION)
+                hechos, descartes = validar_extraccion(datos, fragmento, base_extra)
+                n_ok = sum(len(hechos[c]) for c in CATEGORIAS if c != "dudas")
+                print(f"  -> {n_ok} hecho(s) válido(s), {descartes} descartado(s).")
+                break
+            except (TruncationError, ValueError, RuntimeError) as exc:
+                print(f"  [AVISO] Bloque {i}, intento {intento} fallido: {exc}")
+        if hechos is None:
+            rango = _rango_ts(fragmento)
+            donde = f"{_fmt_ts(rango[0])}–{_fmt_ts(rango[1])}" if rango else f"bloque {i}"
+            fallidos.append(donde)
+        else:
+            hechos_por_bloque.append(hechos)
+
+    if not hechos_por_bloque:
+        raise RuntimeError("No se pudo extraer contenido de ningún bloque; no se sobrescriben los apuntes.")
+
+    hechos_fusionados = fusionar_hechos(hechos_por_bloque)
+    if not any(hechos_fusionados[c] for c in ("conceptos", "procedimientos", "errores", "comparativas", "ejercicios")):
+        raise RuntimeError("La extracción no produjo hechos utilizables; no se sobrescriben los apuntes.")
+
+    return hechos_fusionados, fallidos
+
+
+def _guardar_artefactos_clase(
+    ruta_salida: str,
+    contenido_final: str,
+    cuerpo_sin_cabecera: str,
+    hechos: Dict[str, list],
+    info: Dict[str, Any],
+    texto_fuente: str,
+    guardar_bloques_crudos: bool,
+) -> None:
+    """Guarda de forma atómica apuntes, evidencias, hechos, meta y reporte de auditoría."""
+    p_salida = Path(ruta_salida).resolve()
+
+    # Salvaguarda contra sobreescritura silenciosa (I-7)
+    if os.path.exists(ruta_salida):
+        ruta_bak = f"{ruta_salida}.bak-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        shutil.copy2(ruta_salida, ruta_bak)
+        print(f"📦 Backup preventivo creado: '{ruta_bak}'")
+
+    _escribir_texto_atomico(p_salida, contenido_final)
+    print(f"\n🎉 ¡Apuntes finalizados! Guardados en: {ruta_salida}")
+
+    base, _ = os.path.splitext(str(p_salida))
+    _escribir_texto_atomico(f"{base}_evidencias.md", generar_indice_evidencias(hechos))
+
+    if guardar_bloques_crudos:
+        _escribir_json_atomico(f"{base}_hechos.json", hechos)
+        print(f"--- Hechos extraídos guardados en: {base}_hechos.json ---")
+
+    asegurar_meta(p_salida, info["tipo"], cuerpo_sin_cabecera)
+    auditar_apuntes(texto_fuente, cuerpo_sin_cabecera, f"{base}_auditoria.md", info)
 
 
 def generar_material_estudio(
@@ -1354,38 +1459,7 @@ def generar_material_estudio(
 
     completado = False
     try:
-        hechos_por_bloque: List[Dict[str, list]] = []
-        fallidos: List[str] = []
-        for i, fragmento in enumerate(bloques, start=1):
-            print(f"\n[Bloque {i}/{total}]")
-            if len(fragmento) + 4000 > limite_chars:
-                print("[AVISO] El fragmento se acerca al límite de contexto: riesgo de truncado.")
-            presentes = terminos_presentes(fragmento, glosario)
-            prompt = construir_prompt_extraccion(fragmento, i, total, info["tipo"], presentes)
-            base_extra = " ".join(presentes.values())
-            hechos = None
-            for intento in (1, 2):
-                try:
-                    datos = llamar_modelo_json(prompt, SCHEMA_EXTRACCION, OPTIONS_EXTRACCION)
-                    hechos, descartes = validar_extraccion(datos, fragmento, base_extra)
-                    n_ok = sum(len(hechos[c]) for c in CATEGORIAS if c != "dudas")
-                    print(f"  -> {n_ok} hecho(s) válido(s), {descartes} descartado(s).")
-                    break
-                except (TruncationError, ValueError, RuntimeError) as exc:
-                    print(f"  [AVISO] Bloque {i}, intento {intento} fallido: {exc}")
-            if hechos is None:
-                rango = _rango_ts(fragmento)
-                donde = f"{_fmt_ts(rango[0])}–{_fmt_ts(rango[1])}" if rango else f"bloque {i}"
-                fallidos.append(donde)
-            else:
-                hechos_por_bloque.append(hechos)
-
-        if not hechos_por_bloque:
-            raise RuntimeError("No se pudo extraer contenido de ningún bloque; no se sobrescriben los apuntes.")
-
-        hechos = fusionar_hechos(hechos_por_bloque)
-        if not any(hechos[c] for c in ("conceptos", "procedimientos", "errores", "comparativas", "ejercicios")):
-            raise RuntimeError("La extracción no produjo hechos utilizables; no se sobrescriben los apuntes.")
+        hechos, fallidos = _extraer_hechos_bloques(bloques, info["tipo"], glosario, limite_chars)
 
         print("\n--- Generando autoevaluación a partir de los hechos verificados ---")
         autoeval = generar_autoevaluacion(hechos)
@@ -1419,12 +1493,6 @@ def generar_material_estudio(
         if faltan:
             print("[AVISO] Faltan secciones obligatorias: " + ", ".join(faltan))
 
-        # Salvaguarda contra sobreescritura silenciosa (I-7)
-        if os.path.exists(ruta_salida):
-            ruta_bak = f"{ruta_salida}.bak-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-            shutil.copy2(ruta_salida, ruta_bak)
-            print(f"📦 Backup preventivo creado: '{ruta_bak}'")
-
         cuerpo_sin_cabecera = contenido_final
         if CABECERA_REGISTRO and not contenido_final.startswith("> 🏛️ **Registro de clase**"):
             materia_acad = "DAW"
@@ -1435,20 +1503,15 @@ def generar_material_estudio(
             fecha_acad = datetime.now().strftime("%d/%m/%Y")
             contenido_final = f"> 🏛️ **Registro de clase** • {materia_acad} • {fecha_acad}\n\n" + contenido_final.lstrip()
 
-        with open(ruta_salida, "w", encoding="utf-8") as f:
-            f.write(contenido_final)
-        print(f"\n🎉 ¡Apuntes finalizados! Guardados en: {ruta_salida}")
-
-        base, _ = os.path.splitext(ruta_salida)
-        with open(f"{base}_evidencias.md", "w", encoding="utf-8") as f:
-            f.write(generar_indice_evidencias(hechos))
-        if guardar_bloques_crudos:
-            with open(f"{base}_hechos.json", "w", encoding="utf-8") as f:
-                json.dump(hechos, f, ensure_ascii=False, indent=2)
-            print(f"--- Hechos extraídos guardados en: {base}_hechos.json ---")
-        asegurar_meta(p_salida, info["tipo"], cuerpo_sin_cabecera)
-
-        auditar_apuntes(texto, cuerpo_sin_cabecera, f"{base}_auditoria.md", info)
+        _guardar_artefactos_clase(
+            ruta_salida=ruta_salida,
+            contenido_final=contenido_final,
+            cuerpo_sin_cabecera=cuerpo_sin_cabecera,
+            hechos=hechos,
+            info=info,
+            texto_fuente=texto,
+            guardar_bloques_crudos=guardar_bloques_crudos,
+        )
         completado = True
 
     except TruncationError as e:

@@ -226,3 +226,46 @@ def test_generar_preguntas_json_invalido_lanza_y_libera_vram(llm_falso):
     with pytest.raises(ValueError):
         ga.generar_preguntas_clase("# Apuntes\nContenido.", "Programacion", "Clase_1")
     assert llm_falso["descargas"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Persistencia atómica
+# ---------------------------------------------------------------------------
+def test_escritura_atomica_texto_y_json(tmp_path):
+    archivo_txt = tmp_path / "prueba.txt"
+    ga._escribir_texto_atomico(archivo_txt, "linea 1\nlinea 2")
+    assert archivo_txt.read_text(encoding="utf-8") == "linea 1\nlinea 2"
+
+    archivo_json = tmp_path / "prueba.json"
+    ga._escribir_json_atomico(archivo_json, {"clave": "valor", "num": 42})
+    datos = json.loads(archivo_json.read_text(encoding="utf-8"))
+    assert datos["clave"] == "valor"
+    assert datos["num"] == 42
+    # Comprobar que no quedan archivos temporales residuales
+    assert list(tmp_path.glob(".*tmp*")) == []
+
+
+def test_asegurar_meta_invalida_revisada_si_cambia_apunte(tmp_path):
+    ruta_apuntes = tmp_path / "clases" / "DAW" / "Tema_1" / "apuntes.md"
+    ruta_apuntes.parent.mkdir(parents=True)
+
+    ga.asegurar_meta(ruta_apuntes, "clase", "Contenido Original")
+    meta_path = ruta_apuntes.parent / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta["revisada"] is False
+
+    # El usuario marca como revisada
+    meta["revisada"] = True
+    ga._escribir_json_atomico(meta_path, meta)
+
+    # Si se regenera con el mismo contenido, se conserva revisada=True
+    ga.asegurar_meta(ruta_apuntes, "clase", "Contenido Original")
+    meta2 = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta2["revisada"] is True
+
+    # Si el contenido cambia, vuelve a revisada=False
+    ga.asegurar_meta(ruta_apuntes, "clase", "Contenido Modificado y Regenerado")
+    meta3 = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert meta3["revisada"] is False
+
+

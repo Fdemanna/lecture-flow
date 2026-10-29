@@ -1,11 +1,11 @@
 # LectureFlow
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://python.org)
+[![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5%2B-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![Ollama](https://img.shields.io/badge/Ollama-Qwen_2.5_7B-000000?logo=ollama&logoColor=white)](https://ollama.com)
+[![Ollama](https://img.shields.io/badge/Ollama-Qwen_3_8B-000000?logo=ollama&logoColor=white)](https://ollama.com)
 [![Platform](https://img.shields.io/badge/Platform-macOS_(Metal)_%7C_Windows_(CUDA)-lightgrey)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -40,11 +40,12 @@ Las restricciones eran claras: portátiles normales con 8–16 GB de memoria, ce
                                      │ transcripcion.txt  [HH:MM:SS]
  ┌──────────────────┐                ▼
  │ .pptx / .pdf     │──────► ┌──────────────────────┐        ┌───────────────────────┐
- │ (salta Whisper)  │        │ Ollama · Qwen 2.5 7B │───────►│ clases/<mat>/<clase>/ │
- └──────────────────┘        │ Chunking + Tree-     │        │   apuntes.md          │
-                             │ Reduce               │        │   preguntas.json      │
-                             │ keep_alive: 0 al fin │        └───────────┬───────────┘
-                             └──────────────────────┘                    │
+ │ (salta Whisper)  │        │ Ollama · Qwen 3 8B   │───────►│ clases/<mat>/<clase>/ │
+ └──────────────────┘        │ Chunking ~12k chars  │        │   apuntes.md (atómico)│
+                             │ Extracción en 2 pasos│        │   apuntes_evidencias  │
+                             │ keep_alive: 0 al fin │        │   preguntas.json      │
+                             └──────────────────────┘        │   meta.json           │
+                                                             └───────────┬───────────┘
                                                                          │
         ┌────────────────────────────────────────────────────────────────┤
         │                                                                │
@@ -52,9 +53,10 @@ Las restricciones eran claras: portátiles normales con 8–16 GB de memoria, ce
  ┌────────────────────────────┐   REST + SSE   ┌──────────────────────────────────────┐
  │ FastAPI  :8000             │◄──────────────►│ React 19 SPA (servida por FastAPI)   │
  │  ├─ JobManager (hilo +     │                │  ├─ Panel de procesamiento (SSE)     │
- │  │   data/.procesando.lock)│                │  ├─ Explorador de asignaturas        │
- │  ├─ ClassService           │                │  ├─ Editor Markdown (Ctrl/Cmd+S)     │
- │  ├─ StudyService (SM-2)    │                │  └─ Sesión de repaso SM-2            │
+ │  │   data/.procesando.lock)│                │  ├─ Explorador y gestión asignaturas │
+ │  ├─ ClassService           │                │  │   (renombrar, fusionar, mover)    │
+ │  │   (persistencia atómica)│                │  ├─ Editor Markdown (Ctrl/Cmd+S)     │
+ │  ├─ StudyEngine (SM-2)     │                │  └─ Sesión de repaso SM-2            │
  │  └─ ExportService ─────────┼──► Notion API (bloques paginados)
  │                            │──► Telegram Bot (aviso al terminar)
  └────────────────────────────┘
@@ -70,10 +72,18 @@ El orquestador (`src/orchestrator.py`) es independiente de la interfaz: la API l
 - Audio y vídeo local (MP4, MKV, MP3, M4A, WAV) o por URL. De las URLs solo se descarga la pista de audio con `yt-dlp`: 50–150 MB en vez de 1–3 GB de vídeo.
 - `.pptx` (texto de diapositivas y notas del orador con `python-pptx`) y `.pdf` (texto por página con `pypdf`). Estos formatos se saltan Whisper y van directos al LLM. Si un PDF es un escaneo sin capa de texto, el job falla con un error explícito en vez de generar apuntes vacíos.
 
-**Síntesis que aguanta clases largas**
-- La transcripción se trocea en bloques de ~9 000 caracteres, cada uno se resume por separado y los resúmenes se fusionan por pares en rondas sucesivas (Tree-Reduce) hasta que caben en el contexto del modelo.
-- Si una fusión falla, se concatena ese par y el proceso sigue. Una clase de 3 horas no se pierde por un bloque problemático.
-- Auditoría determinista posterior (`src/auditor.py`): cobertura de timestamps, bloques de código bien cerrados y orden cronológico.
+**Síntesis pedagógica en dos pasadas**
+- La transcripción se sanea con glosario controlado, detección de tipo de fuente (clase vs documento de pantalla), recorte estricto por despedida docente y filtrado de alucinaciones.
+- Se divide en bloques de hasta ~12 000 caracteres (optimizados para Qwen 3 8B con ventana de predicción de 2 048 tokens).
+- Arquitectura en dos fases:
+  1. **Extracción:** el LLM extrae hechos estructurados en JSON con evidencia de timestamp verificada contra el fragmento.
+  2. **Composición:** el código Python genera el apunte en Markdown sobre una plantilla fija, eliminando alucinaciones estructurales.
+- Auditoría determinista posterior (`src/auditor.py`): verificación de timestamps en cuerpo, bloques de código cerrados, orden cronológico y cobertura temática.
+
+**Gestión profunda de clases y persistencia atómica**
+- **Disk Store Seam:** todas las operaciones de disco (renombrar clases, mover entre materias, eliminar y fusionar asignaturas en colisión) están centralizadas en `class_service.py` con validación estricta anti-path traversal.
+- **Escritura 100% atómica:** `apuntes.md`, `_evidencias.md`, `_hechos.json`, `meta.json` y los reportes de auditoría se escriben mediante buffer temporal (`.tmp-<pid>`) y `os.replace`, impidiendo corrupción de datos ante interrupciones abruptas.
+- **Idempotencia de revisión:** `meta.json` preserva el estado `revisada=True` ante reprocesamientos con el mismo contenido y lo invalida a `False` solo si el hash SHA-1 de los apuntes cambia.
 
 **Jobs en segundo plano**
 - Un único job activo a la vez, protegido con `data/.procesando.lock`.
@@ -101,7 +111,7 @@ El orquestador (`src/orchestrator.py`) es independiente de la interfaz: la API l
 - **Coste:** una clase de 2 horas son decenas de miles de tokens entre transcripción y síntesis. Con APIs de pago, procesar un curso entero cuesta dinero de forma recurrente. Aquí el coste marginal es la luz.
 - **Sin cuotas:** no hay rate limits ni dependencia de que un proveedor cambie precios o modelos.
 
-El precio que se paga: Qwen 2.5 7B no escribe como un modelo frontera, y una clase larga tarda bastante más que con una API. Para apuntes técnicos de estudio, compensa.
+El precio que se paga: Qwen 3 8B no escribe como un modelo frontera comercial, y una clase larga tarda más que con una API en la nube. Para apuntes técnicos de estudio, compensa con creces.
 
 ### Por qué Whisper en un subproceso y control explícito de la GPU
 
@@ -155,7 +165,7 @@ bash scripts/setup_mac.sh            # crea venv/, instala dependencias y FFmpeg
 
 cd frontend && npm install && npm run build && cd ..
 
-ollama pull qwen2.5:7b
+ollama pull qwen3:8b
 
 cp .env.example .env                 # opcional: credenciales de Notion/Telegram
 ```
@@ -172,7 +182,7 @@ scripts\setup_windows.bat            :: crea venv_win\, verifica CUDA
 
 cd frontend && npm install && npm run build && cd ..
 
-ollama pull qwen2.5:7b
+ollama pull qwen3:8b
 
 copy .env.example .env
 ```
@@ -245,7 +255,7 @@ lecture-flow/
 ├── src/
 │   ├── api/main.py                # Endpoints REST, SSE y montaje de la SPA
 │   ├── services/
-│   │   ├── class_service.py       # Asignaturas, clases y apuntes en disco
+│   │   ├── class_service.py       # Asignaturas, clases y apuntes en disco (atómico y fusionable)
 │   │   ├── job_service.py         # JobManager: hilo, lockfile, eventos SSE
 │   │   ├── study_service.py       # Sesiones de repaso y verificación
 │   │   └── export_service.py      # Notion y Telegram
@@ -253,7 +263,7 @@ lecture-flow/
 │   ├── transcribir.py             # FFmpeg + Whisper (se ejecuta como subproceso)
 │   ├── extractores_documentos.py  # .pptx y .pdf
 │   ├── downloader.py              # yt-dlp, solo audio
-│   ├── generar_apuntes.py         # Chunking, Tree-Reduce, keep_alive: 0
+│   ├── generar_apuntes.py         # Seam LLM, extracción en 2 pasadas, escritura atómica
 │   ├── study_engine.py            # SM-2 Lite y generación de preguntas
 │   ├── auditor.py                 # Validación determinista de apuntes
 │   ├── checkpoint_manager.py      # Reanudación de transcripciones largas
@@ -262,18 +272,25 @@ lecture-flow/
 │   ├── notificador.py             # Telegram
 │   └── procesar_clase.py          # Entrada CLI
 │
-├── app.py, views/                 # Interfaz Streamlit original (legacy, :8501)
+├── app.py, views/                 # Interfaz Streamlit (views desacopladas sobre el orquestador)
 │
 ├── clases/                        # Datos del usuario (no versionado)
 │   └── <Asignatura>/<Clase>/
 │       ├── transcripcion.txt
-│       ├── apuntes.md
-│       ├── preguntas.json
-│       └── session_state.json
+│       ├── apuntes.md             # Generado atómicamente
+│       ├── apuntes_evidencias.md  # Timestamps cruzados
+│       ├── apuntes_hechos.json    # Hechos estructurados
+│       ├── meta.json              # Estado de revisión e idempotencia
+│       └── preguntas.json         # Quiz SM-2
 │
 ├── data/                          # Estado global de estudio y lockfile
 ├── scripts/                       # setup_mac.sh, setup_windows.bat, lanzador_win.bat
-└── tests/
+└── tests/                         # Suite automatizada (46 tests unitarios en verde)
+    ├── test_auditor.py
+    ├── test_class_service.py      # Tests aislados con tmp_path
+    ├── test_generar_apuntes.py    # Tests sintéticos de LLM y persistencia
+    ├── test_orchestrator_jobs.py
+    └── test_study_engine.py
 ```
 
 ---

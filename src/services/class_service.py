@@ -79,16 +79,29 @@ def obtener_arbol_clases(root_dir: Optional[Path] = None) -> List[Dict[str, Any]
     return arbol
 
 
+def _validar_identificador_seguro(*nombres: str) -> None:
+    """Verifica que ningún identificador contenga secuencias de escape como '..' o separadores de ruta."""
+    for nombre in nombres:
+        if not nombre or not isinstance(nombre, str):
+            continue
+        if ".." in nombre or "/" in nombre or "\\" in nombre:
+            raise ValueError("Violación de seguridad de rutas (Path Traversal detectado).")
+
+
 def renombrar_materia(
     root_dir: Optional[Path],
     nombre_actual: str,
     nuevo_nombre: str,
+    fusionar_si_existe: bool = False,
 ) -> Dict[str, Any]:
     """Renombra una carpeta de asignatura existente dentro de 'clases/'.
 
     Valida la seguridad de la ruta y normaliza el identificador para prevenir
     ataques de Path Traversal o caracteres problemáticos.
+    Si fusionar_si_existe es True y la carpeta destino ya existe, traslada
+    todas las clases que no colisionen y limpia la carpeta origen.
     """
+    _validar_identificador_seguro(nombre_actual, nuevo_nombre)
     base = Path(root_dir) if root_dir is not None else ROOT_DIR_DEFECTO
     carpeta_clases = base / "clases"
 
@@ -108,17 +121,175 @@ def renombrar_materia(
         raise FileNotFoundError(f"La materia '{slug_actual}' no existe en el sistema.")
 
     if ruta_destino.exists() and ruta_destino.resolve() != ruta_origen.resolve():
-        raise FileExistsError(f"Ya existe una asignatura con el nombre '{slug_nuevo}'.")
+        if not fusionar_si_existe:
+            raise FileExistsError(f"Ya existe una asignatura con el nombre '{slug_nuevo}'.")
+
+        # Fusión atómica: mover todas las clases de origen a destino
+        clases_a_mover = [
+            c for c in ruta_origen.iterdir()
+            if c.is_dir() and not c.name.startswith(".")
+        ]
+        for c in clases_a_mover:
+            destino_clase = ruta_destino / c.name
+            if destino_clase.exists():
+                raise FileExistsError(
+                    f"Colisión al fusionar: ya existe la clase '{c.name}' en la asignatura '{slug_nuevo}'."
+                )
+
+        for c in clases_a_mover:
+            shutil.move(str(c), str(ruta_destino / c.name))
+
+        # Limpiar directorio origen residual
+        shutil.rmtree(str(ruta_origen))
+
+        return {
+            "status": "ok",
+            "fusionada": True,
+            "materia_anterior": slug_actual,
+            "materia_nueva": slug_nuevo,
+            "materia_nombre": slug_nuevo.replace("_", " "),
+            "mensaje": f"Asignatura '{slug_actual}' fusionada con éxito en '{slug_nuevo}'.",
+        }
 
     if ruta_destino.resolve() != ruta_origen.resolve():
         ruta_origen.rename(ruta_destino)
 
     return {
         "status": "ok",
+        "fusionada": False,
         "materia_anterior": slug_actual,
         "materia_nueva": slug_nuevo,
         "materia_nombre": slug_nuevo.replace("_", " "),
         "mensaje": f"Asignatura renombrada con éxito a '{slug_nuevo}'.",
+    }
+
+
+def renombrar_clase(
+    root_dir: Optional[Path],
+    materia: str,
+    clase_actual: str,
+    nuevo_nombre: str,
+) -> Dict[str, Any]:
+    """Renombra una clase existente dentro de su asignatura en 'clases/'."""
+    _validar_identificador_seguro(materia, clase_actual, nuevo_nombre)
+    base = Path(root_dir) if root_dir is not None else ROOT_DIR_DEFECTO
+    carpeta_clases = base / "clases"
+
+    slug_materia = normalizar_nombre(materia.strip())
+    slug_actual = normalizar_nombre(clase_actual.strip())
+    slug_nuevo = normalizar_nombre(nuevo_nombre.strip())
+
+    if not slug_materia or not slug_actual or not slug_nuevo:
+        raise ValueError("Los identificadores de materia y clase no pueden estar vacíos.")
+
+    ruta_materia = carpeta_clases / slug_materia
+    ruta_origen = ruta_materia / slug_actual
+    ruta_destino = ruta_materia / slug_nuevo
+
+    if not es_ruta_segura(ruta_origen, carpeta_clases) or not es_ruta_segura(ruta_destino, carpeta_clases):
+        raise ValueError("Violación de seguridad de rutas (Path Traversal detectado).")
+
+    if not ruta_origen.exists() or not ruta_origen.is_dir():
+        raise FileNotFoundError(f"La clase '{slug_actual}' no existe en '{slug_materia}'.")
+
+    if ruta_destino.exists() and ruta_destino.resolve() != ruta_origen.resolve():
+        raise FileExistsError(f"Ya existe una clase con el nombre '{slug_nuevo}' en '{slug_materia}'.")
+
+    if ruta_destino.resolve() != ruta_origen.resolve():
+        shutil.move(str(ruta_origen), str(ruta_destino))
+
+    return {
+        "status": "ok",
+        "materia": slug_materia,
+        "clase_anterior": slug_actual,
+        "clase_nueva": slug_nuevo,
+        "clase_nombre": slug_nuevo.replace("_", " "),
+        "mensaje": f"Clase renombrada con éxito a '{slug_nuevo}'.",
+    }
+
+
+def mover_clase(
+    root_dir: Optional[Path],
+    materia_origen: str,
+    clase: str,
+    materia_destino: str,
+) -> Dict[str, Any]:
+    """Mueve una clase de una asignatura a otra dentro de 'clases/'."""
+    _validar_identificador_seguro(materia_origen, clase, materia_destino)
+    base = Path(root_dir) if root_dir is not None else ROOT_DIR_DEFECTO
+    carpeta_clases = base / "clases"
+
+    slug_origen = normalizar_nombre(materia_origen.strip())
+    slug_clase = normalizar_nombre(clase.strip())
+    slug_destino = normalizar_nombre(materia_destino.strip())
+
+    if not slug_origen or not slug_clase or not slug_destino:
+        raise ValueError("Los identificadores de materia y clase no pueden estar vacíos.")
+
+    if slug_origen == slug_destino:
+        return {
+            "status": "noop",
+            "materia": slug_destino,
+            "clase": slug_clase,
+            "mensaje": "La clase ya pertenece a esa asignatura.",
+        }
+
+    dir_origen = carpeta_clases / slug_origen / slug_clase
+    dir_mat_destino = carpeta_clases / slug_destino
+    dir_destino = dir_mat_destino / slug_clase
+
+    if not es_ruta_segura(dir_origen, carpeta_clases) or not es_ruta_segura(dir_destino, carpeta_clases):
+        raise ValueError("Violación de seguridad de rutas (Path Traversal detectado).")
+
+    if not dir_origen.exists() or not dir_origen.is_dir():
+        raise FileNotFoundError(f"La clase '{slug_clase}' no existe en '{slug_origen}'.")
+
+    if dir_destino.exists():
+        raise FileExistsError(f"Ya existe una clase llamada '{slug_clase}' en la asignatura '{slug_destino}'.")
+
+    dir_mat_destino.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(dir_origen), str(dir_destino))
+
+    return {
+        "status": "ok",
+        "materia_origen": slug_origen,
+        "materia_destino": slug_destino,
+        "clase": slug_clase,
+        "mensaje": f"Clase '{slug_clase}' movida con éxito a '{slug_destino}'.",
+    }
+
+
+def eliminar_clase(
+    root_dir: Optional[Path],
+    materia: str,
+    clase: str,
+) -> Dict[str, Any]:
+    """Elimina permanentemente una clase y todos sus archivos en 'clases/'."""
+    _validar_identificador_seguro(materia, clase)
+    base = Path(root_dir) if root_dir is not None else ROOT_DIR_DEFECTO
+    carpeta_clases = base / "clases"
+
+    slug_materia = normalizar_nombre(materia.strip())
+    slug_clase = normalizar_nombre(clase.strip())
+
+    if not slug_materia or not slug_clase:
+        raise ValueError("Identificadores de materia o clase no válidos.")
+
+    ruta_clase = carpeta_clases / slug_materia / slug_clase
+
+    if not es_ruta_segura(ruta_clase, carpeta_clases):
+        raise ValueError("Violación de seguridad de rutas (Path Traversal detectado).")
+
+    if not ruta_clase.exists() or not ruta_clase.is_dir():
+        raise FileNotFoundError(f"La clase '{slug_clase}' no existe en '{slug_materia}'.")
+
+    shutil.rmtree(str(ruta_clase))
+
+    return {
+        "status": "ok",
+        "materia": slug_materia,
+        "clase_eliminada": slug_clase,
+        "mensaje": f"Clase '{slug_clase}' eliminada correctamente de '{slug_materia}'.",
     }
 
 
@@ -127,6 +298,7 @@ def eliminar_materia(
     nombre_materia: str,
 ) -> Dict[str, Any]:
     """Elimina permanentemente una asignatura y todas sus clases en 'clases/'."""
+    _validar_identificador_seguro(nombre_materia)
     base = Path(root_dir) if root_dir is not None else ROOT_DIR_DEFECTO
     carpeta_clases = base / "clases"
 
@@ -157,6 +329,7 @@ def leer_apuntes_clase(
     clase: str,
 ) -> Dict[str, Any]:
     """Lee el archivo 'apuntes.md' de una clase específica de forma segura."""
+    _validar_identificador_seguro(materia, clase)
     base = Path(root_dir) if root_dir is not None else ROOT_DIR_DEFECTO
     carpeta_clases = base / "clases"
 
@@ -203,6 +376,7 @@ def guardar_apuntes_clase(
     contenido: str,
 ) -> Dict[str, Any]:
     """Guarda 'apuntes.md' de forma atómica usando un archivo temporal y reemplazo."""
+    _validar_identificador_seguro(materia, clase)
     base = Path(root_dir) if root_dir is not None else ROOT_DIR_DEFECTO
     carpeta_clases = base / "clases"
 

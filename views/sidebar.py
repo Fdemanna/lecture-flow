@@ -1,12 +1,11 @@
 """Módulo de la barra lateral: explorador de clases, navegación y administración."""
 import os
 from pathlib import Path
-import shutil
 import time
 from typing import Dict, Any, Optional
 import streamlit as st
 
-from src.orchestrator import normalizar_nombre
+from src.orchestrator import normalizar_nombre, renombrar_materia, eliminar_materia
 from src.study_engine import obtener_progreso
 
 # Diccionario dinámico de mapeo (mantenido vacío por compatibilidad hacia atrás)
@@ -108,18 +107,23 @@ def renderizar_sidebar(root_dir: Path, mapeo_asignaturas: Optional[Dict[str, str
                     key="sb_txt_ren_mat"
                 )
                 if st.button("Guardar nombre", key="sb_btn_ren_mat", use_container_width=True):
-                    nombre_slug = normalizar_nombre(nuevo_nombre_mat)
-                    if nombre_slug and nombre_slug != materia_origen:
-                        ruta_antigua = root_dir / "clases" / materia_origen
-                        ruta_nueva = root_dir / "clases" / nombre_slug
-                        if not ruta_nueva.exists():
-                            ruta_antigua.rename(ruta_nueva)
-                            if st.session_state.get("materia_seleccionada") == materia_origen:
-                                st.session_state["materia_seleccionada"] = nombre_slug
-                            st.success("Materia renombrada correctamente.")
-                            st.rerun()
+                    try:
+                        res = renombrar_materia(
+                            root_dir=root_dir,
+                            nombre_actual=materia_origen,
+                            nuevo_nombre=nuevo_nombre_mat,
+                            fusionar_si_existe=True,
+                        )
+                        nuevo_slug = res["materia_nueva"]
+                        if st.session_state.get("materia_seleccionada") == materia_origen:
+                            st.session_state["materia_seleccionada"] = nuevo_slug
+                        if res.get("fusionada"):
+                            st.success(f"Asignatura fusionada correctamente en '{nuevo_slug.replace('_', ' ')}'.")
                         else:
-                            st.error("Ya existe una materia con ese nombre.")
+                            st.success("Materia renombrada correctamente.")
+                        st.rerun()
+                    except Exception as err:
+                        st.error(f"Error al renombrar o fusionar: {err}")
 
             # PESTAÑA ELIMINAR:
             with tab_eliminar:
@@ -134,13 +138,15 @@ def renderizar_sidebar(root_dir: Path, mapeo_asignaturas: Optional[Dict[str, str
                     key="sb_chk_del_mat"
                 )
                 if st.button("Eliminar carpeta de materia", type="secondary", disabled=not confirmar, key="sb_btn_del_mat", use_container_width=True):
-                    ruta_a_borrar = root_dir / "clases" / materia_a_borrar
-                    if ruta_a_borrar.exists():
-                        shutil.rmtree(ruta_a_borrar)
+                    try:
+                        eliminar_materia(root_dir=root_dir, nombre_materia=materia_a_borrar)
                         if st.session_state.get("materia_seleccionada") == materia_a_borrar:
                             st.session_state["materia_seleccionada"] = None
                             st.session_state["clase_seleccionada"] = None
+                        st.success("Materia eliminada correctamente.")
                         st.rerun()
+                    except Exception as err:
+                        st.error(f"Error al eliminar la materia: {err}")
 
     return {
         "vista": st.session_state.get("vista_actual", st.session_state.get("vista_principal", "individual")),

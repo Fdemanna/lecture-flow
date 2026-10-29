@@ -14,6 +14,9 @@ from src.services.class_service import (
     obtener_arbol_clases,
     renombrar_materia,
     eliminar_materia,
+    renombrar_clase,
+    mover_clase,
+    eliminar_clase,
     leer_apuntes_clase,
     guardar_apuntes_clase,
 )
@@ -55,6 +58,15 @@ app.add_middleware(
 
 class RenombrarMateriaRequest(BaseModel):
     nuevo_nombre: str = Field(..., min_length=1, description="Nuevo nombre para la asignatura")
+    fusionar_si_existe: bool = Field(False, description="Si es True, fusiona clases en la asignatura destino si ya existe")
+
+
+class RenombrarClaseRequest(BaseModel):
+    nuevo_nombre: str = Field(..., min_length=1, description="Nuevo nombre para la clase")
+
+
+class MoverClaseRequest(BaseModel):
+    materia_destino: str = Field(..., min_length=1, description="Asignatura de destino")
 
 
 dist_dir = ROOT_DIR / "frontend" / "dist"
@@ -102,12 +114,13 @@ def listar_clases() -> List[Dict[str, Any]]:
 
 @app.patch("/api/classes/{materia}")
 def api_renombrar_materia(materia: str, body: RenombrarMateriaRequest) -> Dict[str, Any]:
-    """Renombra una materia existente."""
+    """Renombra una materia existente (con soporte opcional de fusión)."""
     try:
         return renombrar_materia(
             root_dir=ROOT_DIR,
             nombre_actual=materia,
             nuevo_nombre=body.nuevo_nombre,
+            fusionar_si_existe=body.fusionar_si_existe,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -126,6 +139,63 @@ def api_eliminar_materia(materia: str) -> Dict[str, Any]:
         return eliminar_materia(
             root_dir=ROOT_DIR,
             nombre_materia=materia,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Error inesperado: {e}")
+
+
+@app.patch("/api/classes/{materia}/{clase}")
+def api_renombrar_clase(materia: str, clase: str, body: RenombrarClaseRequest) -> Dict[str, Any]:
+    """Renombra una clase dentro de una asignatura."""
+    try:
+        return renombrar_clase(
+            root_dir=ROOT_DIR,
+            materia=materia,
+            clase_actual=clase,
+            nuevo_nombre=body.nuevo_nombre,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except FileExistsError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Error inesperado: {e}")
+
+
+@app.post("/api/classes/{materia}/{clase}/move")
+def api_mover_clase(materia: str, clase: str, body: MoverClaseRequest) -> Dict[str, Any]:
+    """Mueve una clase a otra asignatura."""
+    try:
+        return mover_clase(
+            root_dir=ROOT_DIR,
+            materia_origen=materia,
+            clase=clase,
+            materia_destino=body.materia_destino,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except FileExistsError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Error inesperado: {e}")
+
+
+@app.delete("/api/classes/{materia}/{clase}")
+def api_eliminar_clase(materia: str, clase: str) -> Dict[str, Any]:
+    """Elimina permanentemente una clase."""
+    try:
+        return eliminar_clase(
+            root_dir=ROOT_DIR,
+            materia=materia,
+            clase=clase,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

@@ -9,7 +9,13 @@ import streamlit as st
 
 from src.notion_exporter import exportar_a_notion
 from src.auditor import auditar_apuntes
-from src.orchestrator import normalizar_nombre, es_ruta_segura
+from src.orchestrator import (
+    normalizar_nombre,
+    es_ruta_segura,
+    renombrar_clase,
+    mover_clase,
+    eliminar_clase,
+)
 
 TIMEOUT_SEGUNDOS = 14400  # 4 horas para clases largas
 
@@ -113,31 +119,20 @@ def renderizar_editor_apuntes(directorio_clase: Path) -> None:
             ).strip()
 
             if st.button("Guardar nuevo nombre", use_container_width=True, key="btn_renombrar_clase_accion"):
-                caracteres_prohibidos = [c for c in r'/\:*?"<>|' if c in nuevo_nombre_input]
-                if caracteres_prohibidos:
-                    st.error(f"⚠️ El nombre contiene caracteres prohibidos: {' '.join(caracteres_prohibidos)}")
-                else:
-                    nuevo_slug = normalizar_nombre(nuevo_nombre_input)
-                    if not nuevo_slug:
-                        st.error("⚠️ El nombre de la clase no puede estar vacío.")
-                    elif nuevo_slug == cla:
-                        st.info("El nombre indicado es idéntico al actual.")
-                    else:
-                        carpeta_asignatura = directorio_clase.parent
-                        nuevo_dir_clase = carpeta_asignatura / nuevo_slug
-                        if not es_ruta_segura(nuevo_dir_clase, base=carpeta_clases):
-                            st.error("⚠️ La ruta de destino no es segura.")
-                        elif nuevo_dir_clase.exists():
-                            st.error(f"⚠️ Ya existe una clase llamada '{nuevo_slug}' en la asignatura '{mat.replace('_', ' ')}'.")
-                        else:
-                            try:
-                                shutil.move(str(directorio_clase), str(nuevo_dir_clase))
-                                st.session_state["clase_seleccionada"] = nuevo_slug
-                                st.success("✅ Clase renombrada correctamente.")
-                                time.sleep(0.5)
-                                st.rerun()
-                            except OSError as err:
-                                st.error(f"Error al renombrar el directorio: {err}")
+                try:
+                    res = renombrar_clase(
+                        root_dir=root_dir,
+                        materia=mat,
+                        clase_actual=cla,
+                        nuevo_nombre=nuevo_nombre_input,
+                    )
+                    nuevo_slug = res["clase_nueva"]
+                    st.session_state["clase_seleccionada"] = nuevo_slug
+                    st.success("Clase renombrada correctamente.")
+                    time.sleep(0.5)
+                    st.rerun()
+                except Exception as err:
+                    st.error(f"Error al renombrar la clase: {err}")
 
         with tab_mover:
             st.markdown("##### Mover clase a otra asignatura")
@@ -165,42 +160,31 @@ def renderizar_editor_apuntes(directorio_clase: Path) -> None:
                     placeholder="Ej: Programación Web",
                     key="txt_nueva_mat_mover",
                 ).strip()
-                caracteres_prohibidos_mat = [c for c in r'/\:*?"<>|' if c in nueva_mat_nombre]
-                mat_destino_slug = normalizar_nombre(nueva_mat_nombre) if nueva_mat_nombre else ""
+                mat_destino_slug = nueva_mat_nombre
             else:
-                caracteres_prohibidos_mat = []
                 mat_destino_slug = mat_destino_sel
 
             if st.button("Mover clase a la asignatura seleccionada", use_container_width=True, key="btn_mover_clase_accion"):
-                if caracteres_prohibidos_mat:
-                    st.error(f"⚠️ El nombre contiene caracteres prohibidos: {' '.join(caracteres_prohibidos_mat)}")
-                elif not mat_destino_slug:
-                    st.error("⚠️ Debes seleccionar o especificar la asignatura de destino.")
-                elif mat_destino_slug == mat:
-                    st.warning("La clase ya pertenece a esa asignatura.")
-                else:
-                    dir_nueva_materia = carpeta_clases / mat_destino_slug
-                    destino_final = dir_nueva_materia / cla
-                    if not es_ruta_segura(destino_final, base=carpeta_clases):
-                        st.error("⚠️ La ruta de destino no es segura.")
-                    elif destino_final.exists():
-                        st.error(f"⚠️ Ya existe una clase con el nombre '{cla}' en la asignatura '{mat_destino_slug.replace('_', ' ')}'.")
-                    else:
-                        try:
-                            dir_nueva_materia.mkdir(parents=True, exist_ok=True)
-                            shutil.move(str(directorio_clase), str(destino_final))
-                            st.session_state["materia_seleccionada"] = mat_destino_slug
-                            st.session_state["clase_seleccionada"] = cla
-                            st.success(f"✅ Clase movida con éxito a '{mat_destino_slug.replace('_', ' ')}'.")
-                            time.sleep(0.5)
-                            st.rerun()
-                        except OSError as err:
-                            st.error(f"Error al mover la clase: {err}")
+                try:
+                    res = mover_clase(
+                        root_dir=root_dir,
+                        materia_origen=mat,
+                        clase=cla,
+                        materia_destino=mat_destino_slug,
+                    )
+                    dest_materia = res["materia_destino"]
+                    st.session_state["materia_seleccionada"] = dest_materia
+                    st.session_state["clase_seleccionada"] = cla
+                    st.success(f"Clase movida con éxito a '{dest_materia.replace('_', ' ')}'.")
+                    time.sleep(0.5)
+                    st.rerun()
+                except Exception as err:
+                    st.error(f"Error al mover la clase: {err}")
 
         with tab_eliminar:
             st.markdown("##### Eliminar clase permanentemente")
             st.warning(
-                f"⚠️ Esta acción eliminará permanentemente la carpeta **{cla.replace('_', ' ')}** "
+                f"Esta acción eliminará permanentemente la carpeta **{cla.replace('_', ' ')}** "
                 f"incluyendo todos los apuntes, audios y transcripciones generadas."
             )
             confirmacion_eliminar = st.checkbox(
@@ -208,19 +192,19 @@ def renderizar_editor_apuntes(directorio_clase: Path) -> None:
                 key="chk_confirmar_eliminar_clase",
             )
             if st.button(
-                "🗑️ Eliminar esta clase",
+                "Eliminar esta clase",
                 type="primary",
                 disabled=not confirmacion_eliminar,
                 use_container_width=True,
                 key="btn_eliminar_clase_definitivo",
             ):
                 try:
-                    shutil.rmtree(str(directorio_clase))
+                    eliminar_clase(root_dir=root_dir, materia=mat, clase=cla)
                     st.session_state["clase_seleccionada"] = None
-                    st.success("✅ Clase eliminada.")
+                    st.success("Clase eliminada.")
                     time.sleep(0.5)
                     st.rerun()
-                except OSError as err:
+                except Exception as err:
                     st.error(f"Error al eliminar la clase: {err}")
 
     # Reprocesamiento granular

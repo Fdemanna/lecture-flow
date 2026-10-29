@@ -1060,3 +1060,19 @@ class JobManager:
 # Instancia singleton accesible globalmente
 job_manager = JobManager()
 
+# ---------------------------------------------------------------------------
+# Gestión del almacén en disco (Disk Store Seam)
+# Reexportado para cumplir la regla: views/ solo importa el orquestador
+# ---------------------------------------------------------------------------
+from src.services.class_service import (
+    obtener_arbol_clases,
+    renombrar_materia,
+    eliminar_materia,
+    renombrar_clase,
+    mover_clase,
+    eliminar_clase,
+    leer_apuntes_clase,
+    guardar_apuntes_clase,
+)
+
+

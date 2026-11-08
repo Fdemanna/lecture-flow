@@ -13,6 +13,8 @@ import {
   HelpCircle,
   ArrowRight,
   Menu,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react'
 import {
   getHealth,
@@ -47,6 +49,16 @@ export default function App() {
   // Seleccion de clase activa
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
   const [selectedClass, setSelectedClass] = useState<string | null>(null)
+
+  // Estado de acordeon (abrir/cerrar tarjetas) en el board principal
+  const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({})
+
+  function toggleSubjectCard(materia: string) {
+    setExpandedCards((prev) => {
+      const current = prev[materia] ?? true
+      return { ...prev, [materia]: !current }
+    })
+  }
 
   async function cargarDatos(esRecarga: boolean = false) {
     if (esRecarga) {
@@ -388,81 +400,105 @@ export default function App() {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {classes.map((subject) => (
-                  <div
-                    key={subject.materia}
-                    className="bg-[#141824] rounded-2xl border border-white/5 p-6 flex flex-col justify-between h-full hover:border-white/10 transition-colors shadow-sm"
-                  >
-                    {/* Encabezado de la Materia */}
-                    <div className="flex items-center justify-between border-b border-white/5 pb-4 gap-3">
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center shrink-0">
-                          <Folder size={20} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-base font-bold text-slate-100 truncate text-pretty" title={subject.materia_nombre}>
-                            {subject.materia_nombre}
-                          </h3>
-                          <span className="text-xs text-slate-500 truncate block mt-0.5" title={`Carpeta: ${subject.materia}`}>
-                            Carpeta: {subject.materia}
-                          </span>
-                        </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                {classes.map((subject) => {
+                  const isExpanded = expandedCards[subject.materia] ?? true
+
+                  return (
+                    <div
+                      key={subject.materia}
+                      className="bg-[#141824] rounded-2xl border border-white/5 p-6 flex flex-col justify-between hover:border-white/10 transition-colors shadow-sm"
+                    >
+                      {/* Encabezado de la Materia (Acordeón desplegable) */}
+                      <div className="flex items-center justify-between border-b border-white/5 pb-4 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleSubjectCard(subject.materia)}
+                          aria-expanded={isExpanded}
+                          aria-label={`${subject.materia_nombre}. ${isExpanded ? 'Plegar lista de clases' : 'Desplegar lista de clases'}`}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-xl"
+                        >
+                          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center shrink-0 group-hover:bg-indigo-500/20 transition-colors">
+                            <Folder size={20} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-base font-bold text-slate-100 group-hover:text-indigo-300 transition-colors truncate text-pretty" title={subject.materia_nombre}>
+                                {subject.materia_nombre}
+                              </h3>
+                              {isExpanded ? (
+                                <ChevronDown size={16} className="text-slate-400 shrink-0 group-hover:text-slate-200 transition-colors" />
+                              ) : (
+                                <ChevronRight size={16} className="text-slate-400 shrink-0 group-hover:text-slate-200 transition-colors" />
+                              )}
+                            </div>
+                            <span className="text-xs text-slate-500 truncate block mt-0.5" title={`Carpeta: ${subject.materia}`}>
+                              Carpeta: {subject.materia}
+                            </span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleSubjectCard(subject.materia)}
+                          className="text-xs font-medium bg-white/5 hover:bg-white/10 px-2.5 py-1 rounded-full text-indigo-300 shrink-0 tabular-nums cursor-pointer transition-colors"
+                          title={isExpanded ? 'Plegar clases' : 'Desplegar clases'}
+                        >
+                          {subject.total_clases} {subject.total_clases === 1 ? 'clase' : 'clases'}
+                        </button>
                       </div>
-                      <span className="text-xs font-medium bg-white/5 px-2.5 py-1 rounded-full text-indigo-300 shrink-0 tabular-nums">
-                        {subject.total_clases} {subject.total_clases === 1 ? 'clase' : 'clases'}
-                      </span>
-                    </div>
 
-                    {/* Lista de Clases */}
-                    <div className="flex flex-col gap-2.5 mt-4">
-                      {subject.clases.length === 0 ? (
-                        <div className="text-xs text-slate-500 italic py-2">
-                          Sin temas procesados aun.
+                      {/* Lista de Clases (colapsable) */}
+                      {isExpanded && (
+                        <div className="flex flex-col gap-2.5 mt-4">
+                          {subject.clases.length === 0 ? (
+                            <div className="text-xs text-slate-500 italic py-2">
+                              Sin temas procesados aun.
+                            </div>
+                          ) : (
+                            subject.clases.map((clase) => (
+                              <button
+                                type="button"
+                                key={clase.id}
+                                onClick={() => handleSelectClass(subject.materia, clase.id)}
+                                className={`w-full text-left rounded-xl p-3.5 flex flex-col gap-2 cursor-pointer transition-colors border ${
+                                  selectedSubject === subject.materia && selectedClass === clase.id
+                                    ? 'bg-[#181d2e] border-indigo-500/40'
+                                    : 'bg-[#0f121d] border-white/5 hover:border-white/10 hover:bg-[#131625]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+                                    <FileText size={16} className="text-slate-400 shrink-0" aria-hidden="true" />
+                                    <span className="text-sm font-medium text-slate-200 truncate min-w-0" title={clase.nombre}>
+                                      {clase.nombre}
+                                    </span>
+                                  </div>
+                                  <ArrowRight size={14} className="text-slate-500 shrink-0" aria-hidden="true" />
+                                </div>
+
+                                {/* Etiquetas */}
+                                <div className="flex flex-wrap gap-1.5 mt-1">
+                                  {clase.tiene_apuntes && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-medium">
+                                      <CheckCircle2 size={10} aria-hidden="true" />
+                                      Apuntes
+                                    </span>
+                                  )}
+                                  {clase.tiene_preguntas && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 font-medium">
+                                      <HelpCircle size={10} aria-hidden="true" />
+                                      Quiz
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            ))
+                          )}
                         </div>
-                      ) : (
-                        subject.clases.map((clase) => (
-                          <button
-                            type="button"
-                            key={clase.id}
-                            onClick={() => handleSelectClass(subject.materia, clase.id)}
-                            className={`w-full text-left rounded-xl p-3.5 flex flex-col gap-2 cursor-pointer transition-colors border ${
-                              selectedSubject === subject.materia && selectedClass === clase.id
-                                ? 'bg-[#181d2e] border-indigo-500/40'
-                                : 'bg-[#0f121d] border-white/5 hover:border-white/10 hover:bg-[#131625]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
-                                <FileText size={16} className="text-slate-400 shrink-0" aria-hidden="true" />
-                                <span className="text-sm font-medium text-slate-200 truncate min-w-0" title={clase.nombre}>
-                                  {clase.nombre}
-                                </span>
-                              </div>
-                              <ArrowRight size={14} className="text-slate-500 shrink-0" aria-hidden="true" />
-                            </div>
-
-                            {/* Etiquetas */}
-                            <div className="flex flex-wrap gap-1.5 mt-1">
-                              {clase.tiene_apuntes && (
-                                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-medium">
-                                  <CheckCircle2 size={10} aria-hidden="true" />
-                                  Apuntes
-                                </span>
-                              )}
-                              {clase.tiene_preguntas && (
-                                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-300 font-medium">
-                                  <HelpCircle size={10} aria-hidden="true" />
-                                  Quiz
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        ))
                       )}
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </section>

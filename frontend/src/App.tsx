@@ -55,7 +55,7 @@ export default function App() {
 
   function toggleSubjectCard(materia: string) {
     setExpandedCards((prev) => {
-      const current = prev[materia] ?? true
+      const current = prev[materia] ?? false
       return { ...prev, [materia]: !current }
     })
   }
@@ -402,7 +402,7 @@ export default function App() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
                 {classes.map((subject) => {
-                  const isExpanded = expandedCards[subject.materia] ?? true
+                  const isExpanded = expandedCards[subject.materia] ?? false
 
                   return (
                     <div

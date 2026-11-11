@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Flame,
   Zap,
@@ -50,6 +50,9 @@ export default function App() {
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null)
   const [selectedClass, setSelectedClass] = useState<string | null>(null)
 
+  // Referencia al contenedor de la nota para scroll suave automático
+  const notesContainerRef = useRef<HTMLDivElement | null>(null)
+
   // Estado de acordeon (abrir/cerrar tarjetas) en el board principal
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({})
 
@@ -98,6 +101,16 @@ export default function App() {
     setSelectedSubject(materiaId)
     setSelectedClass(classId)
   }
+
+  // Scroll automático inmediato hacia la nota cuando se selecciona
+  useEffect(() => {
+    if (selectedSubject && selectedClass && notesContainerRef.current) {
+      notesContainerRef.current.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+    }
+  }, [selectedSubject, selectedClass])
 
   const racha = stats?.racha_actual ?? 0
   const xp = stats?.xp_total ?? 0
@@ -270,7 +283,7 @@ export default function App() {
 
           {/* Visor y Editor de Apuntes si hay clase seleccionada */}
           {activeClassData && activeSubjectData && (
-            <div className="mb-8">
+            <div ref={notesContainerRef} className="mb-8 scroll-mt-20">
               <NotesEditor
                 subject={activeSubjectData.materia}
                 subjectName={activeSubjectData.materia_nombre}

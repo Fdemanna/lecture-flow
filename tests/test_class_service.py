@@ -136,3 +136,15 @@ def test_seguridad_path_traversal(fake_root: Path):
 
     with pytest.raises(ValueError, match="Path Traversal"):
         mover_clase(fake_root, "Programacion", "Tema_1", "../../../tmp")
+
+
+def test_obtener_arbol_expone_titulo_clase(fake_root: Path):
+    d = fake_root / "clases" / "Programacion"
+    (d / "Tema_1" / "meta.json").write_text('{"titulo_clase": "  Bucles y condicionales "}', encoding="utf-8")
+    (d / "Tema_2" / "meta.json").write_text("{json roto", encoding="utf-8")
+    arbol = {m["materia"]: m for m in obtener_arbol_clases(root_dir=fake_root)}
+    clases = {c["id"]: c for c in arbol["Programacion"]["clases"]}
+    assert clases["Tema_1"]["titulo_clase"] == "Bucles y condicionales"
+    assert clases["Tema_2"]["titulo_clase"] is None
+    assert arbol["Entorno_de_desarrollo"]["clases"][0]["titulo_clase"] is None
+    assert clases["Tema_1"]["nombre"] == "Tema 1"

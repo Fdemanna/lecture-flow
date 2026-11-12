@@ -12,10 +12,20 @@ export interface HealthStatus {
 export interface ClassItem {
   id: string
   nombre: string
+  titulo_clase?: string | null
   tiene_apuntes: boolean
   tiene_preguntas: boolean
   tiene_transcripcion: boolean
   ruta_relativa: string
+}
+
+/**
+ * Nombre visible de una clase: 'titulo_clase' de meta.json si existe;
+ * si no, el nombre de la carpeta con guiones bajos convertidos en espacios.
+ */
+export function nombreVisibleClase(clase: Pick<ClassItem, 'id' | 'titulo_clase'>): string {
+  const titulo = clase.titulo_clase?.trim()
+  return titulo || clase.id.replace(/_/g, ' ').trim()
 }
 
 export interface SubjectTree {

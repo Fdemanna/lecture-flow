@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import {
   type SubjectTree,
+  nombreVisibleClase,
   renameClass,
   deleteClass,
 } from '../services/api'
@@ -303,8 +304,8 @@ export function Sidebar({
                                 aria-hidden="true"
                                 className={isSelected ? 'text-[#4f6bff] shrink-0' : 'text-slate-500 shrink-0'}
                               />
-                              <span className="text-xs truncate min-w-0" title={c.nombre}>
-                                {c.nombre}
+                              <span className="text-xs truncate min-w-0" title={nombreVisibleClase(c)}>
+                                {nombreVisibleClase(c)}
                               </span>
                             </div>
 

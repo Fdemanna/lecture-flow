@@ -20,6 +20,7 @@ import {
   getHealth,
   getClasses,
   getStudyStats,
+  nombreVisibleClase,
   type HealthStatus,
   type SubjectTree,
   type StudyStats,
@@ -482,8 +483,8 @@ export default function App() {
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
                                     <FileText size={16} className="text-slate-400 shrink-0" aria-hidden="true" />
-                                    <span className="text-sm font-medium text-slate-200 truncate min-w-0" title={clase.nombre}>
-                                      {clase.nombre}
+                                    <span className="text-sm font-medium text-slate-200 truncate min-w-0" title={nombreVisibleClase(clase)}>
+                                      {nombreVisibleClase(clase)}
                                     </span>
                                   </div>
                                   <ArrowRight size={14} className="text-slate-500 shrink-0" aria-hidden="true" />

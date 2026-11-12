@@ -1,6 +1,7 @@
 """Servicio de lectura y gestión para el árbol de asignaturas y clases de LectureFlow."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -9,6 +10,19 @@ from typing import Optional, List, Dict, Any
 from src.orchestrator import normalizar_nombre, es_ruta_segura
 
 ROOT_DIR_DEFECTO = Path(__file__).resolve().parent.parent.parent
+
+
+def _leer_titulo_clase(d_clase: Path) -> Optional[str]:
+    """Devuelve 'titulo_clase' de meta.json, o None si falta, está vacío o el JSON es inválido."""
+    ruta_meta = d_clase / "meta.json"
+    if not ruta_meta.is_file():
+        return None
+    try:
+        datos = json.loads(ruta_meta.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    titulo = datos.get("titulo_clase") if isinstance(datos, dict) else None
+    return titulo.strip() if isinstance(titulo, str) and titulo.strip() else None
 
 
 def obtener_arbol_clases(root_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -63,6 +77,7 @@ def obtener_arbol_clases(root_dir: Optional[Path] = None) -> List[Dict[str, Any]
             lista_clases.append({
                 "id": nombre_clase,
                 "nombre": nombre_clase_legible,
+                "titulo_clase": _leer_titulo_clase(d_clase),
                 "tiene_apuntes": tiene_apuntes,
                 "tiene_preguntas": tiene_preguntas,
                 "tiene_transcripcion": tiene_transcripcion,

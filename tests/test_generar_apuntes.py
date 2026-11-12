@@ -269,3 +269,114 @@ def test_asegurar_meta_invalida_revisada_si_cambia_apunte(tmp_path):
     assert meta3["revisada"] is False
 
 
+
+
+# ---------------------------------------------------------------------------
+# Título automático de clase (titulo_clase en meta.json)
+# ---------------------------------------------------------------------------
+def test_deducir_titulo_prioriza_idea_clave():
+    hechos = {"conceptos": [{"termino": "Clave primaria"}],
+              "ideas_clave": [{"texto": "  el modelo relacional organiza los datos en tablas.  "}]}
+    assert ga.deducir_titulo_clase(hechos, "Clase_3") == "El modelo relacional organiza los datos en tablas"
+
+
+def test_deducir_titulo_usa_concepto_si_no_hay_ideas():
+    hechos = {"conceptos": [{"termino": ""}, {"termino": "clave primaria"}], "ideas_clave": []}
+    assert ga.deducir_titulo_clase(hechos, "Clase_3") == "Clave primaria"
+
+
+def test_deducir_titulo_recorta_sin_partir_palabras():
+    texto = "Una idea clave sintética muy larga que describe el funcionamiento completo del bucle for anidado"
+    titulo = ga.deducir_titulo_clase({"ideas_clave": [{"texto": texto}]}, "X")
+    assert len(titulo) <= ga.MAX_CHARS_TITULO
+    assert texto.startswith(titulo) and texto[len(titulo)] == " "
+
+
+@pytest.mark.parametrize("hechos", [{}, None, {"ideas_clave": "no-lista", "conceptos": [None, 3]}])
+def test_deducir_titulo_fallback_carpeta(hechos):
+    assert ga.deducir_titulo_clase(hechos, "Tema_1_Bases_de_datos") == "Tema 1 Bases de datos"
+
+
+def test_asegurar_meta_actualiza_titulo_salvo_manual(tmp_path):
+    ruta_apuntes = tmp_path / "clases" / "DAW" / "Tema_1" / "apuntes.md"
+    ruta_apuntes.parent.mkdir(parents=True)
+    meta_path = ruta_apuntes.parent / "meta.json"
+
+    ga.asegurar_meta(ruta_apuntes, "clase", "A", titulo_auto="Titulo uno")
+    assert json.loads(meta_path.read_text(encoding="utf-8"))["titulo_clase"] == "Titulo uno"
+
+    # Regenerar sin título manual: se refresca
+    ga.asegurar_meta(ruta_apuntes, "clase", "B", titulo_auto="Titulo dos")
+    assert json.loads(meta_path.read_text(encoding="utf-8"))["titulo_clase"] == "Titulo dos"
+
+    # Título editado a mano: se respeta
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta.update({"titulo_clase": "Mi titulo", "titulo_manual": True, "ajena": 1})
+    ga._escribir_json_atomico(meta_path, meta)
+    ga.asegurar_meta(ruta_apuntes, "clase", "C", titulo_auto="Titulo tres")
+    final = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert final["titulo_clase"] == "Mi titulo" and final["ajena"] == 1
+
+    # Sin titulo_auto (llamadas antiguas) no se borra
+    ga.asegurar_meta(ruta_apuntes, "clase", "D")
+    assert json.loads(meta_path.read_text(encoding="utf-8"))["titulo_clase"] == "Mi titulo"
+
+
+def test_migrar_titulos_antiguos_idempotente(tmp_path):
+    clases = tmp_path / "clases" / "DAW"
+    con_hechos = clases / "Clase_1"
+    sin_hechos = clases / "Clase_2_Intro"
+    con_titulo = clases / "Clase_3"
+    corrupto = clases / "Clase_4"
+    vacia = clases / "Clase_5"
+    for d in (con_hechos, sin_hechos, con_titulo, corrupto, vacia):
+        d.mkdir(parents=True)
+    (con_hechos / "meta.json").write_text(json.dumps({"revisada": True, "apuntes_sha1": "abc"}), encoding="utf-8")
+    (con_hechos / "apuntes_hechos.json").write_text(
+        json.dumps({"ideas_clave": [{"texto": "Idea sintética de prueba"}]}), encoding="utf-8")
+    (sin_hechos / "meta.json").write_text("{}", encoding="utf-8")
+    (con_titulo / "meta.json").write_text(json.dumps({"titulo_clase": "Previo"}), encoding="utf-8")
+    (corrupto / "apuntes.md").write_text("# x", encoding="utf-8")
+    (corrupto / "apuntes_hechos.json").write_text("{no json", encoding="utf-8")
+
+    assert ga.migrar_titulos_antiguos(tmp_path) == 3
+    leer = lambda d: json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    assert leer(con_hechos) == {"revisada": True, "apuntes_sha1": "abc", "titulo_clase": "Idea sintética de prueba"}
+    assert leer(sin_hechos)["titulo_clase"] == "Clase 2 Intro"
+    assert leer(con_titulo) == {"titulo_clase": "Previo"}
+    assert leer(corrupto)["titulo_clase"] == "Clase 4"
+    assert not (vacia / "meta.json").exists()
+
+    assert ga.migrar_titulos_antiguos(tmp_path) == 0
+
+
+def test_deducir_titulo_ignora_ideas_narrativas_del_aula():
+    hechos = {"ideas_clave": [{"texto": "El docente comenta la planificación"},
+                              {"texto": "Hoy se repasan ejercicios"},
+                              {"texto": "Las variables almacenan datos en memoria"}]}
+    assert ga.deducir_titulo_clase(hechos, "X") == "Las variables almacenan datos en memoria"
+    solo_narrativas = {"ideas_clave": [{"texto": "El profesor saluda"}], "conceptos": [{"termino": "Variable"}]}
+    assert ga.deducir_titulo_clase(solo_narrativas, "X") == "Variable"
+
+
+def test_deducir_titulo_no_termina_en_palabra_vacia():
+    texto = "Una base de datos es un sistema donde se almacenan datos en forma estructurada y persistente"
+    titulo = ga.deducir_titulo_clase({"ideas_clave": [{"texto": texto}]}, "X")
+    assert titulo == "Una base de datos es un sistema donde se almacenan datos"
+
+
+def test_migrar_titulos_forzar_respeta_manual(tmp_path):
+    d_auto = tmp_path / "clases" / "DAW" / "Clase_1"
+    d_manual = tmp_path / "clases" / "DAW" / "Clase_2"
+    for d in (d_auto, d_manual):
+        d.mkdir(parents=True)
+        (d / "apuntes_hechos.json").write_text(
+            json.dumps({"ideas_clave": [{"texto": "Idea nueva sintética"}]}), encoding="utf-8")
+    (d_auto / "meta.json").write_text(json.dumps({"titulo_clase": "Viejo"}), encoding="utf-8")
+    (d_manual / "meta.json").write_text(json.dumps({"titulo_clase": "Mio", "titulo_manual": True}), encoding="utf-8")
+
+    assert ga.migrar_titulos_antiguos(tmp_path) == 0
+    assert ga.migrar_titulos_antiguos(tmp_path, forzar=True) == 1
+    assert json.loads((d_auto / "meta.json").read_text(encoding="utf-8"))["titulo_clase"] == "Idea nueva sintética"
+    assert json.loads((d_manual / "meta.json").read_text(encoding="utf-8"))["titulo_clase"] == "Mio"
+    assert ga.migrar_titulos_antiguos(tmp_path, forzar=True) == 0

@@ -47,7 +47,7 @@ from src.notificador import (
     enviar_mensaje,
 )
 from src.cola_manager import ColaManager
-from src.downloader import descargar_audio, es_url_remota
+from src.downloader import descargar_audio, es_url_remota, enmascarar_url
 from src.extractores_documentos import extraer_texto_pptx, extraer_texto_pdf
 
 logger = logging.getLogger("orchestrator")
@@ -197,7 +197,7 @@ class PipelineOrchestrator:
         # ---------------------------------------------------------------
         if es_url_remota(video_path_str_raw) and not solo_apuntes:
             self._emitir_progreso("descarga", 2, "Fase 0/4: Descargando audio desde URL remota…")
-            self._emitir_linea(f"[DESCARGA] URL detectada: {video_path_str_raw}\n")
+            self._emitir_linea(f"[DESCARGA] URL detectada: {enmascarar_url(video_path_str_raw)}\n")
             try:
                 ruta_descargada = descargar_audio(
                     url=video_path_str_raw,
@@ -648,10 +648,13 @@ class JobManager:
         """Devuelve el estado del job en curso o detecta si existe un lockfile externo."""
         with self._lock:
             if self._active_job and self._active_job.get("status") == "running":
-                return {
+                res = {
                     k: v for k, v in self._active_job.items()
                     if k not in ("subscribers",)
                 }
+                if res.get("origen"):
+                    res["origen"] = enmascarar_url(res["origen"])
+                return res
 
         if RUTA_LOCK.exists():
             try:

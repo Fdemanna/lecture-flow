@@ -1,11 +1,17 @@
 """Módulo de descarga de audio remoto usando yt-dlp.
 
-Descarga exclusivamente pistas de audio desde URLs directas autorizadas.
+USO RESPONSABLE: procesa solo contenido que tengas permiso para descargar (contenido
+propio, descarga habilitada por la plataforma o autorización del titular). Este módulo
+no gestiona cookies ni credenciales y no elude restricciones de acceso.
+
+Las URLs firmadas dan acceso al recurso mientras no caducan: nunca se registran
+completas; usa ``enmascarar_url`` en cualquier log, mensaje de error o estado expuesto.
 """
 from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Callable, Optional
 
 try:
@@ -28,6 +34,31 @@ def es_url_remota(valor: str) -> bool:
     return bool(_RE_URL.match(str(valor).strip()))
 
 
+def enmascarar_url(valor: str) -> str:
+    """Reduce una URL a 'esquema://dominio/…' para logs y estado expuesto.
+
+    Elimina ruta, query (firmas, tokens, Expires) y credenciales embebidas.
+    Si 'valor' no es una URL remota se devuelve sin cambios."""
+    texto = str(valor or "").strip()
+    if not es_url_remota(texto):
+        return texto
+    try:
+        partes = urlsplit(texto)
+        dominio = partes.hostname or "url"
+    except ValueError:
+        return "url-remota/…"
+    return f"{partes.scheme.lower()}://{dominio}/…"
+
+
+_RE_URL_EN_TEXTO = re.compile(r"https?://[^\s'\"<>]+", re.IGNORECASE)
+
+
+def _sin_url(texto: str, url: str) -> str:
+    """Elimina de un mensaje (p. ej. de yt-dlp) la URL original y cualquier otra URL completa."""
+    texto = texto.replace(url, enmascarar_url(url))
+    return _RE_URL_EN_TEXTO.sub(lambda m: enmascarar_url(m.group(0)), texto)
+
+
 def descargar_audio(
     url: str,
     directorio_destino: Path,
@@ -40,7 +71,8 @@ def descargar_audio(
     Parámetros
     ----------
     url:
-        Enlace remoto de descarga directa autorizado.
+        Enlace remoto de descarga directa compatible con yt-dlp. Solo contenido con
+        permiso de descarga.
     directorio_destino:
         Carpeta de destino donde se guardará el archivo de audio. Se crea
         automáticamente si no existe.
@@ -69,7 +101,7 @@ def descargar_audio(
         )
 
     if not es_url_remota(url):
-        raise ValueError(f"La URL proporcionada no parece válida o no comienza por http(s): {url!r}")
+        raise ValueError("La URL proporcionada no parece válida o no comienza por http(s).")
 
     directorio_destino = Path(directorio_destino)
     directorio_destino.mkdir(parents=True, exist_ok=True)
@@ -130,20 +162,20 @@ def descargar_audio(
 
     try:
         if callback_progreso:
-            callback_progreso("descarga", 2, f"Conectando con la fuente remota: {url[:60]}…")
+            callback_progreso("descarga", 2, f"Conectando con la fuente remota: {enmascarar_url(url)}")
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             ydl.download([url])
 
     except yt_dlp.utils.DownloadError as exc:
         raise RuntimeError(
-            f"Error al descargar el audio desde '{url}'.\n"
-            f"Detalle: {exc}"
+            f"Error al descargar el audio desde '{enmascarar_url(url)}'.\n"
+            f"Detalle: {_sin_url(str(exc), url)}"
         ) from exc
     except Exception as exc:
         raise RuntimeError(
-            f"Error inesperado durante la descarga de '{url}'.\n"
-            f"Detalle: {exc}"
+            f"Error inesperado durante la descarga de '{enmascarar_url(url)}'.\n"
+            f"Detalle: {_sin_url(str(exc), url)}"
         ) from exc
 
     # Verificar que el archivo se generó correctamente
@@ -154,7 +186,7 @@ def descargar_audio(
         if candidatos:
             return candidatos[0]
         raise RuntimeError(
-            f"La descarga de '{url}' completó sin errores aparentes, pero no se "
+            f"La descarga de '{enmascarar_url(url)}' completó sin errores aparentes, pero no se "
             f"encontró el archivo de audio en: {ruta_salida}"
         )
 

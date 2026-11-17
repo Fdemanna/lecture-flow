@@ -147,7 +147,7 @@ def renderizar_vista_lotes(
         # — Bloque de URLs en masa —
         st.divider()
         st.markdown("**🔗 Añadir múltiples URLs** (una por línea)")
-        st.caption("Procesa exclusivamente URLs directas con autorización de descarga.")
+        st.caption("Procesa exclusivamente URLs directas sobre las que cuentes con autorización de descarga y uso legítimo.")
         urls_texto = st.text_area(
             "URLs de clases remotas:",
             placeholder="https://servidor.ejemplo.com/audio1.m4a\nhttps://servidor.ejemplo.com/audio2.mp4",

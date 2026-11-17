@@ -462,7 +462,7 @@ export function ProcessingPanel({ onJobFinished, onClose }: ProcessingPanelProps
           {tipoOrigen === 'url' ? (
             <div>
               <label htmlFor="lf-input-url" className="block text-xs font-medium text-slate-300 mb-1.5 cursor-pointer">
-                Enlace multimedia:
+                Enlace multimedia de descarga directa:
               </label>
               <input
                 id="lf-input-url"
@@ -470,12 +470,15 @@ export function ProcessingPanel({ onJobFinished, onClose }: ProcessingPanelProps
                 type="url"
                 autoComplete="url"
                 spellCheck={false}
-                placeholder="https://…"
+                placeholder="https://servidor.ejemplo.com/recurso_audio.m4a"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 disabled={submitting}
                 className="w-full px-3.5 py-2 bg-[#0f121d] border border-white/10 rounded-lg text-slate-100 text-sm focus:outline-none focus:border-indigo-500/50 transition-colors"
               />
+              <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                Uso responsable: procesa únicamente recursos sobre los que cuentes con autorización de descarga y uso pedagógico personal.
+              </p>
             </div>
           ) : (
             <div>

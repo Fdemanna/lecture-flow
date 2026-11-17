@@ -69,7 +69,7 @@ El orquestador (`src/orchestrator.py`) es independiente de la interfaz: la API l
 ## Características
 
 **Ingesta híbrida**
-- Audio y vídeo local (MP4, MKV, MP3, M4A, WAV) o por URL. De las URLs solo se descarga la pista de audio con `yt-dlp`: 50–150 MB en vez de 1–3 GB de vídeo.
+- Audio y vídeo local (MP4, MKV, MP3, M4A, WAV) o por URL de descarga directa autorizada. De las URLs solo se descarga la pista de audio con `yt-dlp`: 50–150 MB en vez de 1–3 GB de vídeo.
 - `.pptx` (texto de diapositivas y notas del orador con `python-pptx`) y `.pdf` (texto por página con `pypdf`). Estos formatos se saltan Whisper y van directos al LLM. Si un PDF es un escaneo sin capa de texto, el job falla con un error explícito en vez de generar apuntes vacíos.
 
 **Síntesis pedagógica en dos pasadas**
@@ -147,7 +147,7 @@ WebSockets solo tendría sentido si necesitáramos comunicación bidireccional d
 
 | Componente | Versión | Notas |
 |---|---|---|
-| Python | 3.10+ | En el PATH (Windows) |
+| Python | 3.9+ | En el PATH (Windows) |
 | Node.js | 18+ | Solo para compilar el frontend |
 | FFmpeg | estable | Lo instalan los scripts de setup |
 | Ollama | reciente | [ollama.com](https://ollama.com) |
@@ -226,6 +226,12 @@ Sin estas variables la aplicación funciona igual; los botones de exportación d
 4. Abre la clase en el explorador para revisar y editar los apuntes.
 5. Exporta a Notion si quieres, y repasa desde la sesión SM-2 los días siguientes.
 
+### Cómo obtener grabaciones para estudio personal
+
+Para procesar una sesión de clase con LectureFlow:
+1. **Descarga oficial:** Si el docente o la institución han habilitado la descarga de grabaciones en el aula virtual o plataforma educativa (por ejemplo, mediante la opción oficial de descarga en Blackboard Collaborate, Teams o Zoom), descarga el archivo `.mp4` o de audio directamente y cárgalo desde la interfaz local.
+2. **Solicitud al docente:** Si la descarga no está habilitada en tu campus virtual, solicita al docente o coordinador el archivo multimedia de la sesión para fines exclusivos de estudio personal y repaso.
+3. **URL directa autorizada:** Si dispones de un enlace directo de descarga habilitado por el titular o la plataforma, puedes proporcionarlo en el panel de ingesta.
 
 ---
 
@@ -285,13 +291,24 @@ lecture-flow/
 │
 ├── data/                          # Estado global de estudio y lockfile
 ├── scripts/                       # setup_mac.sh, setup_windows.bat, lanzador_win.bat
-└── tests/                         # Suite automatizada (46 tests unitarios en verde)
+└── tests/                         # Suite automatizada (51 tests unitarios en verde)
     ├── test_auditor.py
     ├── test_class_service.py      # Tests aislados con tmp_path
     ├── test_generar_apuntes.py    # Tests sintéticos de LLM y persistencia
     ├── test_orchestrator_jobs.py
     └── test_study_engine.py
 ```
+
+---
+
+## Uso responsable y aviso legal
+
+LectureFlow es una herramienta desarrollada para el estudio personal, la accesibilidad pedagógica y el repaso individual de materias académicas.
+
+- **Cumplimiento de términos:** El usuario es el único responsable de asegurar que el procesamiento de cualquier material (grabaciones, enlaces, documentos o audios) cumple con los Términos de Servicio de las plataformas de origen, la normativa de su institución educativa y la legislación de propiedad intelectual aplicable.
+- **Contenido y grabaciones docentes:** Las explicaciones, diapositivas y material docente pueden constituir obras protegidas por derechos de autor. No redistribuyas, publiques ni comercialices grabaciones ni apuntes generados sin el consentimiento expreso del titular de los derechos.
+- **Sin elusión de medidas técnicas:** LectureFlow no incorpora mecanismos para eludir sistemas de protección digital (DRM), descifrar flujos protegidos ni suplantar credenciales o controles de acceso. Utiliza únicamente fuentes sobre las que tengas autorización de acceso y descarga.
+- **Exención de responsabilidad:** Este software se proporciona "tal cual" (as-is), con fines educativos y de estudio personal, sin garantías de ningún tipo. Los desarrolladores no se responsabilizan del uso indebido que terceros puedan hacer de esta herramienta ni de posibles infracciones de términos de servicio de terceros.
 
 ---
 

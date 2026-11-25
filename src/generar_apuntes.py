@@ -1320,21 +1320,73 @@ def generar_preguntas_clase(texto_apuntes: str, materia: str, clase: str) -> lis
 # ---------------------------------------------------------------------------
 # 11. Pipeline principal y persistencia atómica en disco
 # ---------------------------------------------------------------------------
-def asegurar_meta(ruta_salida: Path, tipo_fuente: str, contenido: str = "") -> None:
+MAX_CHARS_TITULO = 60
+_PALABRAS_VACIAS_FINAL = {
+    "a", "al", "ante", "con", "como", "de", "del", "desde", "e", "el", "en", "entre", "es", "la", "las",
+    "lo", "los", "o", "para", "por", "que", "se", "sin", "su", "sus", "u", "un", "una", "unos", "unas", "y",
+}
+# Ideas que narran la dinámica del aula, no el contenido: no sirven como título.
+_RE_IDEA_NARRATIVA = re.compile(r"\b(docente|profesora?|hoy|horario)\b", re.IGNORECASE)
+
+
+def _limpiar_titulo(texto: str, max_chars: int = MAX_CHARS_TITULO) -> str:
+    """Normaliza espacios, recorta sin partir palabras y quita puntuación y palabras vacías finales."""
+    t = re.sub(r"\s+", " ", str(texto or "")).strip().strip("*_`#>-·•").strip()
+    recortado = len(t) > max_chars
+    if recortado:
+        corte = t[:max_chars + 1].rsplit(" ", 1)[0] if " " in t[:max_chars + 1] else t[:max_chars]
+        t = corte.rstrip()
+    t = t.rstrip(" .,;:-–—¿?¡!(")
+    if recortado:
+        palabras = t.split(" ")
+        while len(palabras) > 1 and palabras[-1].lower().strip(",;:(") in _PALABRAS_VACIAS_FINAL:
+            palabras.pop()
+        t = " ".join(palabras).rstrip(" .,;:-–—(")
+    return t[:1].upper() + t[1:] if t else ""
+
+
+def deducir_titulo_clase(hechos: Dict[str, Any], nombre_carpeta: str) -> str:
+    """Título descriptivo de la clase: primera idea clave de contenido (se ignoran las que narran
+    la dinámica del aula), si no el primer concepto, y como último recurso el nombre de la carpeta
+    con '_' convertidos en espacios."""
+    hechos = hechos if isinstance(hechos, dict) else {}
+    for categoria, campo in (("ideas_clave", "texto"), ("conceptos", "termino")):
+        items = hechos.get(categoria)
+        if not isinstance(items, list):
+            continue
+        for it in items:
+            valor = it.get(campo) if isinstance(it, dict) else None
+            if not isinstance(valor, str) or (categoria == "ideas_clave" and _RE_IDEA_NARRATIVA.search(valor)):
+                continue
+            titulo = _limpiar_titulo(valor)
+            if titulo:
+                return titulo
+    return _limpiar_titulo(str(nombre_carpeta).replace("_", " ")) or str(nombre_carpeta)
+
+
+def _leer_meta(ruta_meta: Path) -> Dict[str, Any]:
+    """Lee meta.json; si falta o está corrupto devuelve {}."""
+    if not ruta_meta.exists():
+        return {}
+    try:
+        with open(ruta_meta, "r", encoding="utf-8") as f:
+            leido = json.load(f)
+        return leido if isinstance(leido, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def asegurar_meta(ruta_salida: Path, tipo_fuente: str, contenido: str = "",
+                  titulo_auto: Optional[str] = None) -> None:
     """meta.json por clase. Conserva las claves ajenas y el estado 'revisada' mientras el apunte no cambie.
 
     Si el apunte regenerado difiere del que se revisó (hash distinto), 'revisada' vuelve a False: el
     contenido nuevo no está revisado y no debe alimentar la práctica diaria. Con el mismo contenido
-    (reprocesado idempotente) el estado se conserva. Un meta.json previo sin hash se respeta."""
+    (reprocesado idempotente) el estado se conserva. Un meta.json previo sin hash se respeta.
+
+    titulo_auto actualiza 'titulo_clase' en cada regeneración salvo que 'titulo_manual' sea True."""
     ruta_meta = ruta_salida.parent / "meta.json"
-    existente: Dict[str, Any] = {}
-    if ruta_meta.exists():
-        try:
-            with open(ruta_meta, "r", encoding="utf-8") as f:
-                leido = json.load(f)
-            existente = leido if isinstance(leido, dict) else {}
-        except (OSError, ValueError):
-            existente = {}  # meta.json corrupto: se regenera
+    existente = _leer_meta(ruta_meta)  # corrupto o ausente: se regenera
     sha = hashlib.sha1(contenido.encode("utf-8")).hexdigest()[:12] if contenido else str(existente.get("apuntes_sha1", ""))
     revisada = bool(existente.get("revisada", False))
     previo = existente.get("apuntes_sha1")
@@ -1344,7 +1396,51 @@ def asegurar_meta(ruta_salida: Path, tipo_fuente: str, contenido: str = "") -> N
     datos = dict(existente)
     datos.update({"revisada": revisada, "fuente": tipo_fuente, "apuntes_sha1": sha,
                   "generado": datetime.now().isoformat(timespec="seconds")})
+    if titulo_auto and titulo_auto.strip() and existente.get("titulo_manual") is not True:
+        datos["titulo_clase"] = titulo_auto.strip()
     _escribir_json_atomico(ruta_meta, datos)
+
+
+def migrar_titulos_antiguos(root_dir: Optional[Union[str, Path]] = None, forzar: bool = False) -> int:
+    """Añade 'titulo_clase' a los meta.json de clases existentes que no lo tengan.
+
+    Lee apuntes_hechos.json (si falta o es inválido usa el nombre de la carpeta). Idempotente:
+    no toca meta.json que ya tengan título ni modifica otras claves. Con forzar=True recalcula
+    también los títulos automáticos existentes; los marcados con 'titulo_manual' nunca se tocan.
+    Devuelve las clases migradas."""
+    base = Path(root_dir) if root_dir is not None else Path(__file__).resolve().parent.parent
+    carpeta_clases = base / "clases"
+    if not carpeta_clases.is_dir():
+        return 0
+    migradas = 0
+    for d_clase in sorted(carpeta_clases.glob("*/*")):
+        if not d_clase.is_dir() or d_clase.name.startswith(".") or d_clase.parent.name.startswith("."):
+            continue
+        ruta_meta = d_clase / "meta.json"
+        meta = _leer_meta(ruta_meta)
+        if meta.get("titulo_manual") is True:
+            continue
+        if not forzar and str(meta.get("titulo_clase") or "").strip():
+            continue
+        if not ruta_meta.exists() and not (d_clase / "apuntes.md").is_file():
+            continue  # carpeta sin clase generada: no se crea meta.json
+        hechos: Dict[str, Any] = {}
+        ruta_hechos = d_clase / "apuntes_hechos.json"
+        if ruta_hechos.is_file():
+            try:
+                with open(ruta_hechos, "r", encoding="utf-8") as f:
+                    leido = json.load(f)
+                hechos = leido if isinstance(leido, dict) else {}
+            except (OSError, ValueError):
+                hechos = {}
+        meta["titulo_clase"] = deducir_titulo_clase(hechos, d_clase.name)
+        if forzar and _leer_meta(ruta_meta).get("titulo_clase") == meta["titulo_clase"]:
+            continue  # sin cambios: no se reescribe
+        meta.setdefault("revisada", False)
+        _escribir_json_atomico(ruta_meta, meta)
+        print(f"[MIGRACION] {d_clase.parent.name}/{d_clase.name} -> {meta['titulo_clase']}")
+        migradas += 1
+    return migradas
 
 
 def _extraer_hechos_bloques(
@@ -1420,7 +1516,8 @@ def _guardar_artefactos_clase(
         _escribir_json_atomico(f"{base}_hechos.json", hechos)
         print(f"--- Hechos extraídos guardados en: {base}_hechos.json ---")
 
-    asegurar_meta(p_salida, info["tipo"], cuerpo_sin_cabecera)
+    titulo_auto = deducir_titulo_clase(hechos, p_salida.parent.name)
+    asegurar_meta(p_salida, info["tipo"], cuerpo_sin_cabecera, titulo_auto=titulo_auto)
     auditar_apuntes(texto_fuente, cuerpo_sin_cabecera, f"{base}_auditoria.md", info)
 
 
@@ -1523,6 +1620,14 @@ def generar_material_estudio(
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--migrar-titulos":
+        args = sys.argv[2:]
+        forzar = "--forzar" in args
+        posicionales = [a for a in args if a != "--forzar"]
+        raiz = posicionales[0] if posicionales else None
+        n = migrar_titulos_antiguos(raiz, forzar=forzar)
+        print(f"--- Migración completada: {n} clase(s) actualizada(s) ---")
+        sys.exit(0)
     archivo_entrada = sys.argv[1] if len(sys.argv) > 1 else "transcripcion.txt"
     archivo_salida = sys.argv[2] if len(sys.argv) > 2 else "apuntes.md"
     generar_material_estudio(archivo_entrada, archivo_salida)

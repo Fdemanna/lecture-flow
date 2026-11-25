@@ -222,17 +222,17 @@ def renderizar_vista_individual(
             <div class="lf-url-banner">
               <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
                 <span class="url-icon">link</span>
-                <span style="font-family:'Geist',sans-serif; font-weight:600; color:#f8fafc; font-size:0.86rem;">Compatible con más de 30 plataformas de vídeo</span>
+                <span style="font-family:'Geist',sans-serif; font-weight:600; color:#f8fafc; font-size:0.86rem;">Enlace remoto de descarga directa autorizada</span>
               </div>
-              <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              <div style="font-family:'Geist',sans-serif; font-size:12px; color:#94a3b8; line-height:1.4;">
+                Procesa exclusivamente enlaces directos de audio o vídeo sobre los que dispongas de autorización de descarga o copia de estudio personal legítima.
               </div>
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; margin-top:10px;">
               <div style="display:flex; align-items:center; gap:6px;">
                 <span style="font-family:'Material Symbols Outlined'; font-size:16px; color:#8083ff;">play_circle</span>
-                <span style="font-family:'Geist',sans-serif; font-size:13px; font-weight:600; color:#dfe2f1;">URL del vídeo o sesión:</span>
+                <span style="font-family:'Geist',sans-serif; font-size:13px; font-weight:600; color:#dfe2f1;">URL del recurso multimedia:</span>
               </div>
-              <span style="font-family:'JetBrains Mono',monospace; font-size:10px; font-weight:600; color:#4edea3; background:rgba(78,222,163,0.12); border:1px solid rgba(78,222,163,0.25); padding:1px 7px; border-radius:9999px;">● Detectado: 1080p</span>
             </div>
             """)
             url_input = st.text_input(

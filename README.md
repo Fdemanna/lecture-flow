@@ -291,7 +291,7 @@ lecture-flow/
 │
 ├── data/                          # Estado global de estudio y lockfile
 ├── scripts/                       # setup_mac.sh, setup_windows.bat, lanzador_win.bat
-└── tests/                         # Suite automatizada (51 tests unitarios en verde)
+└── tests/                         # Suite automatizada (63 tests unitarios en verde)
     ├── test_auditor.py
     ├── test_class_service.py      # Tests aislados con tmp_path
     ├── test_generar_apuntes.py    # Tests sintéticos de LLM y persistencia
